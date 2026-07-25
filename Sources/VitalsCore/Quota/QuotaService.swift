@@ -64,7 +64,10 @@ public actor QuotaService {
     /// about a provider rate limiting makes a local reading unsafe to take. A backoff that
     /// can reach an hour would otherwise leave the app's only manual control dead for an
     /// hour. The quota half of that press waits the backoff out on its own, inside
-    /// `refresh(providers:trigger:)`, and the card says so.
+    /// `refresh(providers:trigger:)`, which returns the retained reading rather than an
+    /// error. Only a module-level rate limit names the retry time, because only there is it
+    /// the module's own state; a provider reporting its own rate limiting inside a
+    /// successful run is named on that provider's card instead.
     public func manualRefreshAvailability() -> (isAvailable: Bool, secondsRemaining: Int) {
         guard let lastAttemptAt else { return (true, 0) }
         let remaining = Self.manualFloor - clock.now.timeIntervalSince(lastAttemptAt)

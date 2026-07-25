@@ -109,4 +109,20 @@ final class ProviderStatusNoteTests: XCTestCase {
         // snapshot is the retained one.
         XCTAssertTrue(display(.fresh, moduleIsStale: true).marksReadingNotCurrent)
     }
+
+    /// The marking follows the figures, not the module. A card with nothing on it but "Not
+    /// signed in." is a perfectly current sentence: dimming it and hatching it inside a stale
+    /// module would mark a reading that is not there.
+    func testACardWithNoFigureIsNeverMarkedNotCurrent() {
+        for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .authRequired, .failed] {
+            XCTAssertFalse(
+                display(status, hasReading: false, moduleIsStale: true).marksReadingNotCurrent,
+                "\(status): there is no reading on the card to mark"
+            )
+        }
+        XCTAssertFalse(
+            display(.authRequired, hasReading: true, moduleIsStale: true).marksReadingNotCurrent,
+            "a signed-out provider draws no figure, so it has nothing to mark either"
+        )
+    }
 }

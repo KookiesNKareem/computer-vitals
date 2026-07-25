@@ -136,7 +136,13 @@ and never the manual control itself.
 The same press re-reads the whole machine, and nothing about a provider rate limiting makes a
 local reading unsafe to take, so a backoff that can reach an hour must not leave the app's only
 manual control dead for an hour.
-The affected card is what says the provider is waiting.
+What the user is told differs by where the rate limit surfaced, and neither line invents a
+promise the app does not keep.
+A run that failed outright says "The provider is rate limiting" and names the retry time,
+because that time is the module's own state.
+A provider reporting its own rate limiting inside a run that otherwise succeeded leaves the
+module fresh, so its card says only that the provider is rate limiting and that the numbers
+shown are its previous reading - which is what is true of that card.
 
 Both the coalescing and the floors are keyed on the *question being asked*, not on timing
 alone.

@@ -218,7 +218,7 @@ struct ProviderCardDisplay: Equatable {
         let showsReading = hasReading && status != .authRequired
         return ProviderCardDisplay(
             showsReading: showsReading,
-            marksReadingNotCurrent: moduleIsStale || (showsReading && status != .fresh)
+            marksReadingNotCurrent: showsReading && (moduleIsStale || status != .fresh)
         )
     }
 }
