@@ -14,8 +14,20 @@ public struct ProcessGrouper: Sendable {
     /// invisible.
     public var rollUpHelpers: Bool
 
-    public init(rollUpHelpers: Bool = true) {
+    /// The most one process may report, as a share of one core.
+    ///
+    /// A process cannot use more CPU than the machine has, so `CPUTopology.perProcessCeiling`
+    /// is the real limit. It matters on the lifetime-average path below, where a process a few
+    /// tens of milliseconds old with a multithreaded start-up would otherwise report thousands
+    /// of percent, lead the CPU-sorted list, and become its own first suspicion sample.
+    public var perProcessCPUCeiling: Double
+
+    public init(
+        rollUpHelpers: Bool = true,
+        perProcessCPUCeiling: Double = Double(ProcessInfo.processInfo.activeProcessorCount) * 100
+    ) {
         self.rollUpHelpers = rollUpHelpers
+        self.perProcessCPUCeiling = perProcessCPUCeiling
     }
 
     /// A previous reading, reduced to just what the delta arithmetic needs.
@@ -108,7 +120,7 @@ public struct ProcessGrouper: Sendable {
         // lifetime average is the only honest figure available.
         let age = now - sample.key.startedAtUptime
         guard age > 0.05 else { return 0 }
-        return min(sample.cpuSeconds / age * 100, 100 * 1024)
+        return min(sample.cpuSeconds / age * 100, perProcessCPUCeiling)
     }
 
     // MARK: - Grouping

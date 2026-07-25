@@ -14,14 +14,15 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `SamplerCalculationTests` | CPU delta arithmetic, memory page arithmetic, the page-size and mach-timebase traps, network rate deltas, disk thresholds, byte formatting |
 | `QuotaParserTests` | both real `resetsAt` formats, absent reset times, credits present and absent, unsupported schema, malformed output, unrequested-provider filtering, unknown window kinds |
 | `ResetWordingTests` | every band of the countdown wording, including "resetting now" and no-reset-time |
-| `QuotaDegradationTests` | every degradation branch, last-good retention, manual floor, background cadence, exponential backoff, refresh coalescing, provider scoping |
-| `ProcessGroupingTests` | rollup arithmetic, PID-reuse identity, growth deltas, membership growth, both sort orders, permission honesty |
+| `QuotaDegradationTests` | every degradation branch, last-good retention, manual floor, background cadence, exponential backoff and its recovery, manual refresh waiting out a backoff, refresh coalescing, provider scoping |
+| `ProcessGroupingTests` | rollup arithmetic, PID-reuse identity, the machine's per-process CPU ceiling, growth deltas, membership growth, both sort orders, permission honesty |
 | `SuspicionSignalTests` | each of S1-S4 at its exact threshold boundary, and the magnitude floors |
 | `SuspicionLevelTests` | the machine-health gate, level assignment, cleared groups, size-invariance |
 | `SuspicionHistoryTests` | too-young windows, gaps, gap recovery, starved sampling, a pass with no machine reading, process exit, membership replacement, bounded history |
 | `SuspicionFalsePositiveTests` | the acceptance corpus - see [SUSPICION.md](SUSPICION.md#how-this-is-verified) |
 | `VitalsThemeTests` | measured WCAG contrast for every ink tier and semantic hue, on every surface, in both contrast variants |
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
+| `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, and the closing sentence following whether a reading is behind it |
 | `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says when it has no cards, sort orders, manual-refresh discipline, preference persistence |
 
 ## How determinism is achieved

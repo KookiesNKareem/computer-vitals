@@ -132,6 +132,19 @@ extension Severity {
         }
     }
 
+    /// One provider's own reported status, inside a run that may otherwise have succeeded.
+    ///
+    /// Mirrors `module(_:)`, because the question is the same one card-sized: a reading the
+    /// tool will not vouch for as current is a warning, and being signed out is a state to
+    /// explain rather than a fault.
+    public static func providerStatus(_ status: QuotaProviderStatus) -> Severity {
+        switch status {
+        case .fresh: .calm
+        case .stale, .rateLimited, .failed: .warning
+        case .authRequired: .notable
+        }
+    }
+
     /// Footprint movement. Growth is worth noticing, which is exactly `notable` - it is
     /// the earliest visible sign of a runaway, and it is also completely normal.
     public static func growth(_ marker: GrowthMarker) -> Severity {

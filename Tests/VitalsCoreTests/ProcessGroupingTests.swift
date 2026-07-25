@@ -53,6 +53,41 @@ final class ProcessGroupingTests: XCTestCase {
         XCTAssertEqual(group.cpuPercent, 5, accuracy: 0.5)
     }
 
+    /// A process cannot use more CPU than the machine has. Without the machine's own
+    /// ceiling, a process a few tens of milliseconds old with a multithreaded start-up
+    /// reports thousands of percent from its lifetime average, leads the CPU-sorted list,
+    /// and becomes its own first suspicion sample.
+    func testANewProcessCannotReportMoreCPUThanTheMachineHas() throws {
+        let topology = CPUTopology(brand: "test", performanceCores: 8, efficiencyCores: 4, logicalCores: 12)
+        let grouper = ProcessGrouper(perProcessCPUCeiling: topology.perProcessCeiling)
+        // 60 ms old, having already burned 4 s of CPU across its start-up threads.
+        let survey = grouper.survey(
+            current: ProcessFixtures.reading(
+                [ProcessFixtures.sample(pid: 9, startedAt: 99.94, name: "just-launched", cpuSeconds: 4)],
+                uptime: 100
+            ),
+            baseline: nil
+        )
+
+        let group = try XCTUnwrap(survey.groups.first)
+        XCTAssertEqual(group.cpuPercent, topology.perProcessCeiling, accuracy: 0.001)
+        XCTAssertEqual(topology.perProcessCeiling, 1_200)
+    }
+
+    /// The ceiling is a ceiling, not a floor: a genuinely multi-core process still reads
+    /// above 100%, because these figures are a share of one core.
+    func testAMultiCoreProcessStillReadsAboveOneCore() throws {
+        let grouper = ProcessGrouper(perProcessCPUCeiling: 1_200)
+        let survey = grouper.survey(
+            current: ProcessFixtures.reading(
+                [ProcessFixtures.sample(pid: 9, startedAt: 90, name: "builder", cpuSeconds: 30)],
+                uptime: 100
+            ),
+            baseline: nil
+        )
+        XCTAssertEqual(try XCTUnwrap(survey.groups.first).cpuPercent, 300, accuracy: 0.001)
+    }
+
     // MARK: - Rollup
 
     /// The finding this whole surface exists for: a helper suite's real total is

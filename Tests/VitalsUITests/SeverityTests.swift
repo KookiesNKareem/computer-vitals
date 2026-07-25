@@ -99,6 +99,16 @@ final class SeverityTests: XCTestCase {
         XCTAssertEqual(Severity.module(.rateLimited(retryAt: nil)), .warning)
     }
 
+    /// One provider's own trouble inside an otherwise successful run reads exactly as the
+    /// module-level equivalent, so the same state cannot mean two things on one window.
+    func testAProvidersOwnStatusReadsLikeTheModuleEquivalent() {
+        XCTAssertEqual(Severity.providerStatus(.fresh), .calm)
+        XCTAssertEqual(Severity.providerStatus(.authRequired), .notable)
+        XCTAssertEqual(Severity.providerStatus(.stale), .warning)
+        XCTAssertEqual(Severity.providerStatus(.rateLimited), .warning)
+        XCTAssertEqual(Severity.providerStatus(.failed), .warning)
+    }
+
     /// Growth is the earliest sign of a runaway and also completely normal, which is exactly
     /// what `notable` means. It must not be amber.
     func testGrowthIsNotableRatherThanAWarning() {

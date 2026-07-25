@@ -37,7 +37,10 @@ public actor SystemSampler {
         topology = cpuSampler.readTopology()
         pageSize = memorySampler.readPageSize()
         totalMemory = memorySampler.readTotalMemory()
-        grouper = ProcessGrouper(rollUpHelpers: rollUpHelpers)
+        grouper = ProcessGrouper(
+            rollUpHelpers: rollUpHelpers,
+            perProcessCPUCeiling: topology.perProcessCeiling
+        )
     }
 
     public var cpuTopology: CPUTopology { topology }

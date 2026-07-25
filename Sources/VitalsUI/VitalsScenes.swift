@@ -37,9 +37,12 @@ public struct VitalsScenes: Scene {
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
             CommandGroup(after: .toolbar) {
+                // The single owner of Command-R. The header button deliberately declares no
+                // shortcut, and both are disabled on the same condition, so the chord and the
+                // control can never disagree about whether a refresh is allowed.
                 Button("Refresh") { Task { await model.refresh() } }
                     .keyboardShortcut("r", modifiers: .command)
-                    .disabled(!model.manualRefreshAvailable)
+                    .disabled(!model.manualRefreshAvailable || model.isRefreshing)
             }
             // Nothing in this product prints, and the default menu implies otherwise.
             CommandGroup(replacing: .printItem) {}
@@ -49,7 +52,10 @@ public struct VitalsScenes: Scene {
             DiagnosticsView(model: model)
                 .preferredColorScheme(.dark)
         }
-        .defaultSize(width: 900, height: 700)
+        .defaultSize(
+            width: VitalsTheme.Layout.diagnosticsWidth,
+            height: VitalsTheme.Layout.diagnosticsHeight
+        )
         .keyboardShortcut("d", modifiers: .command)
 
         Settings {

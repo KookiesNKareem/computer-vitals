@@ -58,10 +58,15 @@ public actor QuotaService {
     /// Whether the manual refresh control should be enabled, and the countdown to
     /// show when it should not. The button reports the wait rather than silently
     /// doing nothing.
+    ///
+    /// Both waits are reported through this one value. A rate-limit backoff withholds the
+    /// control exactly as the manual floor does: the card names the time the next attempt
+    /// will be made, so a button that spawns a subprocess before it would make the app's
+    /// own sentence false - and would be aimed at the provider that is already refusing.
     public func manualRefreshAvailability() -> (isAvailable: Bool, secondsRemaining: Int) {
-        guard let lastAttemptAt else { return (true, 0) }
-        let elapsed = clock.now.timeIntervalSince(lastAttemptAt)
-        let remaining = Self.manualFloor - elapsed
+        let floorRemaining = lastAttemptAt.map { Self.manualFloor - clock.now.timeIntervalSince($0) } ?? 0
+        let backoffRemaining = retryNotBefore.map { $0.timeIntervalSince(clock.now) } ?? 0
+        let remaining = max(floorRemaining, backoffRemaining)
         return remaining <= 0 ? (true, 0) : (false, Int(remaining.rounded(.up)))
     }
 
@@ -154,10 +159,7 @@ public actor QuotaService {
                 // per-provider state, not a module failure: the other provider's reading
                 // is still live and must stay live.
                 module.succeed(snapshot, at: now)
-                resetBackoff()
-                if snapshot.providers.contains(where: { $0.status == .rateLimited }) {
-                    applyBackoff(now: now)
-                }
+                updateBackoff(for: snapshot, now: now)
             } catch let error as QuotaParseError {
                 switch error {
                 case let .unsupportedSchema(observed):
@@ -178,11 +180,7 @@ public actor QuotaService {
             if !stdout.isEmpty, let snapshot = try? parser.parse(stdout, requested: Set(providers)),
                !snapshot.providers.isEmpty {
                 module.succeed(snapshot, at: now)
-                if snapshot.providers.contains(where: { $0.status == .rateLimited }) {
-                    applyBackoff(now: now)
-                } else {
-                    resetBackoff()
-                }
+                updateBackoff(for: snapshot, now: now)
                 return module
             }
             let combined = stderr.lowercased()
@@ -205,6 +203,18 @@ public actor QuotaService {
             module = Module(value: nil, sampledAt: nil, status: .unavailable(.toolMissing), detail: nil)
         }
         return module
+    }
+
+    /// The one place a usable reading decides the schedule, so both routes to one - a
+    /// clean run and a failing exit that still carried a body - escalate and clear the
+    /// backoff identically. Resetting first and then applying would pin every escalation
+    /// at the opening step, which is a re-poll every ten minutes forever.
+    private func updateBackoff(for snapshot: QuotaSnapshot, now: Date) {
+        if snapshot.providers.contains(where: { $0.status == .rateLimited }) {
+            applyBackoff(now: now)
+        } else {
+            resetBackoff()
+        }
     }
 
     private func applyBackoff(now: Date) {

@@ -175,8 +175,11 @@ struct FreshnessReadout: View {
     }
 }
 
-/// Manual refresh. Disabled while the per-provider floor is in force, and it shows the
-/// countdown rather than silently doing nothing.
+/// Manual refresh. Disabled while the manual floor or a rate-limit backoff is in force,
+/// and it shows the countdown rather than silently doing nothing.
+///
+/// The wait can be minutes rather than seconds, because a provider that is rate limiting
+/// is left alone until the time the quota card names.
 struct RefreshButton: View {
     @Bindable var model: VitalsViewModel
 
@@ -188,7 +191,7 @@ struct RefreshButton: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: ControlMetrics.iconSize, weight: .semibold))
                 if !model.manualRefreshAvailable, model.manualRefreshCountdown > 0 {
-                    Text("\(model.manualRefreshCountdown)s")
+                    Text(countdownText)
                         .font(VitalsTheme.number(10))
                         .monospacedDigit()
                 }
@@ -196,21 +199,27 @@ struct RefreshButton: View {
         }
         .vitalsButton(.quiet)
         .disabled(!isEnabled)
+        // No keyboard shortcut here on purpose, for the same reason the diagnostics button
+        // declares none: the Refresh menu item owns Command-R, and a second responder for one
+        // chord means neither reliably wins.
         .help(helpText)
         .accessibilityLabel("Refresh")
         .accessibilityValue(helpText)
-        .keyboardShortcut("r", modifiers: .command)
     }
 
     private var isEnabled: Bool { model.manualRefreshAvailable && !model.isRefreshing }
 
+    private var countdownText: String {
+        Freshness.relative(Double(model.manualRefreshCountdown))
+    }
+
     private var helpText: String {
         if model.isRefreshing { return "Refreshing…" }
         if !model.manualRefreshAvailable {
-            return "Available again in \(model.manualRefreshCountdown) seconds. Refreshing too "
-                + "often makes the provider rate limit, which loses the live reading."
+            return "Available again in \(countdownText) (Command-R). Refreshing too often makes "
+                + "the provider rate limit, which loses the live reading."
         }
-        return "Refresh now"
+        return "Refresh now (Command-R)"
     }
 }
 

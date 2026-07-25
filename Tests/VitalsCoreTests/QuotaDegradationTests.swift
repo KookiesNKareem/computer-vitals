@@ -152,6 +152,94 @@ final class QuotaDegradationTests: XCTestCase {
         XCTAssertNotNil(retryAt, "the schedule must still back off")
     }
 
+    /// A provider that keeps reporting its own rate limiting has to escalate towards the
+    /// ceiling like a failing run does. Resetting the backoff before applying it pinned
+    /// every attempt at the opening step, which is a re-poll every ten minutes forever -
+    /// exactly the aggressive polling that destroys the live reading.
+    func testProviderReportedRateLimitEscalatesRatherThanRepeatingTheOpeningStep() async throws {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.rateLimited))
+        let quota = service(runner, clock: clock)
+
+        _ = await quota.refresh(providers: providers, trigger: .background)
+        let rawFirst = await quota.nextRetryAt
+        let firstBackoff = try XCTUnwrap(rawFirst).timeIntervalSince(clock.now)
+        XCTAssertEqual(firstBackoff, QuotaService.backgroundInterval * 2, accuracy: 0.001)
+
+        clock.advance(by: firstBackoff)
+        _ = await quota.refresh(providers: providers, trigger: .background)
+        let rawSecond = await quota.nextRetryAt
+        let secondBackoff = try XCTUnwrap(rawSecond).timeIntervalSince(clock.now)
+        XCTAssertEqual(secondBackoff, firstBackoff * 2, accuracy: 0.001)
+
+        clock.advance(by: secondBackoff)
+        _ = await quota.refresh(providers: providers, trigger: .background)
+        let rawThird = await quota.nextRetryAt
+        let thirdBackoff = try XCTUnwrap(rawThird).timeIntervalSince(clock.now)
+        XCTAssertEqual(thirdBackoff, secondBackoff * 2, accuracy: 0.001)
+
+        let runs = await runner.runCount
+        XCTAssertEqual(runs, 3, "each attempt happens once its own backoff has elapsed")
+    }
+
+    /// The backoff clears the moment the provider answers cleanly again, so a single rate
+    /// limit does not leave the app polling hourly forever.
+    func testARecoveredProviderClearsTheBackoff() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(
+            outcomes: [
+                StubQuotaRunner.success(QuotaFixtures.rateLimited),
+                StubQuotaRunner.success(QuotaFixtures.healthy),
+            ]
+        )
+        let quota = service(runner, clock: clock)
+
+        _ = await quota.refresh(providers: providers, trigger: .background)
+        let backedOff = await quota.nextRetryAt
+        XCTAssertNotNil(backedOff)
+
+        clock.advance(by: QuotaService.backgroundInterval * 2)
+        _ = await quota.refresh(providers: providers, trigger: .background)
+        let recovered = await quota.nextRetryAt
+        XCTAssertNil(recovered, "a clean answer ends the backoff")
+    }
+
+    /// The manual control waits out a backoff too. The card names the time of the next
+    /// attempt; a button that beat it would make that sentence false, and would aim the
+    /// subprocess at the provider that is already refusing.
+    func testManualRefreshWaitsOutARateLimitBackoff() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.rateLimited))
+        let quota = service(runner, clock: clock)
+
+        _ = await quota.refresh(providers: [.claude], trigger: .manual)
+        var runs = await runner.runCount
+        XCTAssertEqual(runs, 1)
+
+        // Past the 30s manual floor, but far inside the backoff.
+        clock.advance(by: QuotaService.manualFloor + 1)
+        let availability = await quota.manualRefreshAvailability()
+        XCTAssertFalse(availability.isAvailable, "the control reports the backoff, not just the floor")
+        XCTAssertGreaterThan(availability.secondsRemaining, Int(QuotaService.manualFloor))
+
+        _ = await quota.refresh(providers: [.claude], trigger: .manual)
+        runs = await runner.runCount
+        XCTAssertEqual(runs, 1, "a press must not spawn a subprocess inside the backoff")
+
+        // A newly enabled provider is a different question, but a rate-limited provider is
+        // no readier to answer it.
+        _ = await quota.refresh(providers: providers, trigger: .manual)
+        runs = await runner.runCount
+        XCTAssertEqual(runs, 1, "a changed scope does not override the backoff either")
+
+        clock.advance(by: QuotaService.backgroundInterval * 2)
+        let reopened = await quota.manualRefreshAvailability()
+        XCTAssertTrue(reopened.isAvailable)
+        _ = await quota.refresh(providers: providers, trigger: .manual)
+        runs = await runner.runCount
+        XCTAssertEqual(runs, 2)
+    }
+
     /// A failing exit code can still carry a usable body, because the tool degrades
     /// gracefully itself. Throwing that away would lose a real reading.
     func testFailureExitWithUsableBodyIsStillUsed() async {

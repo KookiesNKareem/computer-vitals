@@ -193,6 +193,29 @@ final class VitalsViewModelTests: XCTestCase {
         )
     }
 
+    /// A refresh that succeeds and returns nothing for the enabled providers - a renamed or
+    /// dropped provider in the tool's output - must not leave the column claiming forever
+    /// that it is still reading. The last attempt completed; the sentence has to follow it.
+    func testASuccessfulRefreshThatReturnedNothingDoesNotClaimItIsStillReading() async {
+        let (model, _) = makeModel(quotaOutcome: .success(Data(UIFixtures.emptyQuotaJSON.utf8)))
+        await model.refresh()
+
+        XCTAssertTrue(model.providerCards.isEmpty)
+        XCTAssertTrue(model.hasEnabledProviders)
+        XCTAssertEqual(model.quotaModule.status, .fresh, "the run itself succeeded")
+
+        let state = QuotaColumnState.resolve(
+            module: model.quotaModule,
+            providers: model.providerCards,
+            hasEnabledProviders: model.hasEnabledProviders
+        )
+        guard case let .noWindowsReturned(note) = state else {
+            return XCTFail("expected the completed-but-empty refresh to be named, got \(state)")
+        }
+        XCTAssertTrue(note.contains("no quota windows"), note)
+        XCTAssertFalse(note.contains("Reading quota windows"), "the attempt is over: \(note)")
+    }
+
     /// A missing tool still collapses the whole column, whatever else is true.
     func testMissingToolOutranksEveryOtherQuotaState() async {
         let (model, _) = makeModel(quotaOutcome: .notInstalled)
@@ -441,5 +464,11 @@ enum UIFixtures {
             }
           ]
         }
+        """
+
+    /// A run that completed and said nothing about the providers being watched, which is
+    /// what a renamed or dropped provider in the tool's output looks like.
+    static let emptyQuotaJSON = """
+        { "schemaVersion": 2, "providers": [] }
         """
 }

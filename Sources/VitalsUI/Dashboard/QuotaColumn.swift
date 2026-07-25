@@ -15,6 +15,10 @@ enum QuotaColumnState: Equatable {
     /// Providers are configured but no reading has arrived, with the reason when the
     /// last attempt failed and the waiting line when it simply has not landed yet.
     case noReadingYet(String)
+    /// The last refresh succeeded and returned nothing for the enabled providers. A
+    /// separate sentence from the one above, because "still reading" is untrue once an
+    /// attempt has completed - and it would never stop being shown.
+    case noWindowsReturned(String)
     /// Cards, plus one quiet line when the last attempt failed behind them.
     case cards(note: String?)
 
@@ -26,7 +30,16 @@ enum QuotaColumnState: Equatable {
         if case .unavailable(.toolMissing) = module.status { return .toolMissing }
         guard hasEnabledProviders else { return .noProvidersEnabled }
         guard providers.isEmpty else { return .cards(note: failureNote(module)) }
-        return .noReadingYet(failureNote(module) ?? "Reading quota windows…")
+        if let note = failureNote(module) { return .noReadingYet(note) }
+        // The attempt landed and answered with nothing about the providers being watched -
+        // a renamed or dropped provider in the tool's output looks exactly like this.
+        if module.status.isFresh {
+            return .noWindowsReturned(
+                "The last refresh completed but returned no quota windows for the providers you "
+                    + "enabled. Diagnostics has the tool's own report."
+            )
+        }
+        return .noReadingYet("Reading quota windows…")
     }
 
     /// Wording for a module-level failure.
@@ -100,6 +113,8 @@ struct QuotaColumn: View {
                 )
             case let .noReadingYet(note):
                 QuietNote(text: note, severity: Severity.module(module.status))
+            case let .noWindowsReturned(note):
+                QuietNote(text: note, severity: .notable, symbolOverride: "info.circle")
             case let .cards(note):
                 VStack(spacing: VitalsTheme.Spacing.element) {
                     ForEach(providers) { provider in
@@ -121,6 +136,66 @@ struct QuotaColumn: View {
     }
 }
 
+/// The one line a provider's own reported status earns.
+///
+/// A provider can report trouble inside a run that exited zero, which leaves the module
+/// fresh - correctly, because the other provider's reading is genuinely live. Without this,
+/// the affected card renders its retained percentages in exactly the same treatment as a
+/// current reading, which is the single thing the module design exists to prevent. A pure
+/// value, so the wording is pinned by a test rather than buried in a view body.
+struct ProviderStatusNote: Equatable {
+    let text: String
+    let severity: Severity
+    /// Overrides the severity's own symbol where a more specific one reads better.
+    let symbol: String?
+    /// The phrase the card's accessibility label appends, so the status is spoken too.
+    let spoken: String
+
+    static func resolve(
+        status: QuotaProviderStatus,
+        label: String,
+        hasReading: Bool
+    ) -> ProviderStatusNote? {
+        // The closing sentence follows what is actually on screen: "showing the previous
+        // reading" is a lie when there is nothing behind the line.
+        let retained = hasReading ? " Showing its previous reading." : ""
+        let severity = Severity.providerStatus(status)
+        switch status {
+        case .fresh:
+            return nil
+        case .authRequired:
+            return ProviderStatusNote(
+                text: "Not signed in. Sign in with the \(label) CLI and the next refresh will "
+                    + "pick it up.",
+                severity: severity,
+                symbol: "person.crop.circle.badge.questionmark",
+                spoken: "not signed in"
+            )
+        case .stale:
+            return ProviderStatusNote(
+                text: "\(label) did not refresh just now." + retained,
+                severity: severity,
+                symbol: nil,
+                spoken: "did not refresh"
+            )
+        case .rateLimited:
+            return ProviderStatusNote(
+                text: "\(label) is rate limiting." + retained,
+                severity: severity,
+                symbol: nil,
+                spoken: "rate limited"
+            )
+        case .failed:
+            return ProviderStatusNote(
+                text: "\(label)'s quota could not be read." + retained,
+                severity: severity,
+                symbol: nil,
+                spoken: "could not be read"
+            )
+        }
+    }
+}
+
 /// One provider: a headline gauge plus a row per window.
 struct ProviderCard: View {
     let provider: ProviderQuota
@@ -134,28 +209,34 @@ struct ProviderCard: View {
         Card {
             VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
                 header
-                switch provider.status {
-                case .authRequired:
-                    // One quiet line naming where to sign in. No banner, and never a gauge
-                    // reading zero - an empty gauge reads as "you are out of quota".
-                    QuietNote(
-                        text: "Not signed in. Sign in with the \(provider.label) CLI and the next "
-                            + "refresh will pick it up.",
-                        severity: .notable,
-                        symbolOverride: "person.crop.circle.badge.questionmark"
-                    )
-                default:
-                    if provider.windows.isEmpty && provider.credits == nil {
-                        QuietNote(text: "No quota windows were returned for \(provider.label).")
-                    } else {
-                        windowRows
-                    }
+                if showsWindows { windowRows }
+                // One quiet line, after the values, never a banner.
+                if let note = statusNote {
+                    QuietNote(text: note.text, severity: note.severity, symbolOverride: note.symbol)
+                } else if !showsWindows {
+                    QuietNote(text: "No quota windows were returned for \(provider.label).")
                 }
             }
         }
-        .staleValue(isStale)
+        // A per-provider problem does not make the module stale, so the card has to mark its
+        // own retained numbers: nothing else on screen would say they are not current.
+        .staleValue(isStale || showsRetainedReading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityHeader)
+    }
+
+    private var hasReading: Bool { !provider.windows.isEmpty || provider.credits != nil }
+
+    /// A signed-out provider shows no rows and never a gauge reading zero - an empty gauge
+    /// reads as "you are out of quota".
+    private var showsWindows: Bool { hasReading && provider.status != .authRequired }
+
+    private var showsRetainedReading: Bool { showsWindows && provider.status != .fresh }
+
+    private var statusNote: ProviderStatusNote? {
+        ProviderStatusNote.resolve(
+            status: provider.status, label: provider.label, hasReading: hasReading
+        )
     }
 
     private var header: some View {
@@ -212,8 +293,8 @@ struct ProviderCard: View {
     private var accessibilityHeader: String {
         var parts = [provider.label]
         if let plan = provider.plan { parts.append("plan \(plan)") }
-        if provider.status == .authRequired { parts.append("not signed in") }
-        if isStale { parts.append("reading is not current") }
+        if let note = statusNote { parts.append(note.spoken) }
+        if isStale || showsRetainedReading { parts.append("reading is not current") }
         return parts.joined(separator: ", ")
     }
 }
