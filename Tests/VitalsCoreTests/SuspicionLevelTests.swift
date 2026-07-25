@@ -125,6 +125,34 @@ final class SuspicionLevelTests: XCTestCase {
         )
     }
 
+    /// The daily window shows one banner, so which group it names must be decided by the
+    /// evidence rather than by dictionary iteration order. `verdicts` is rebuilt every
+    /// tick, so an arbitrary pick let the banner flip between equally ranked groups while
+    /// nothing underneath it had changed.
+    func testHeadlineIsDeterministicWhenSeveralGroupsShareALevel() {
+        let window = ObservationWindow(
+            duration: 300, sampleCount: 150, expectedSampleCount: 150, isComplete: true
+        )
+        let reasons = [SignalHit(signal: .sustainedCPU, detail: "measured")]
+        var verdicts: [String: Suspicion] = [:]
+        for name in ["zeta", "alpha", "mu", "kappa", "beta", "omega", "delta", "sigma"] {
+            verdicts[name] = .worthChecking(reasons: reasons, window: window)
+        }
+        func report(_ verdicts: [String: Suspicion]) -> SuspicionReport {
+            SuspicionReport(
+                verdicts: verdicts, cleared: [], window: window,
+                machineDegraded: false, machineDegradedFor: nil
+            )
+        }
+
+        XCTAssertEqual(report(verdicts).headline?.groupID, "alpha")
+
+        // And a strong verdict still outranks every weaker one, whatever it is called.
+        verdicts["zulu"] = .strong(reasons: reasons, window: window)
+        XCTAssertEqual(report(verdicts).headline?.groupID, "zulu")
+        XCTAssertTrue(report(verdicts).headline?.suspicion.isStrong ?? false)
+    }
+
     // MARK: - Size is never a signal
 
     /// The load-bearing counterexample. The largest group on the machine, by a wide

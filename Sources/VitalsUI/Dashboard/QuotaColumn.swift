@@ -1,10 +1,80 @@
 import SwiftUI
 import VitalsCore
 
+/// What the quota column has to say, resolved before any view is built.
+///
+/// Separate from the view because the branches are the product: "nothing is configured"
+/// and "everything is configured but the first refresh failed" are different sentences,
+/// and getting them the wrong way round tells the user a fact about their own settings
+/// that is not true. A pure value is something a test can pin; a view body is not.
+enum QuotaColumnState: Equatable {
+    /// The whole column collapses to an install hint. System health is untouched.
+    case toolMissing
+    /// Nothing is being watched, which is a settings state rather than a failure.
+    case noProvidersEnabled
+    /// Providers are configured but no reading has arrived, with the reason when the
+    /// last attempt failed and the waiting line when it simply has not landed yet.
+    case noReadingYet(String)
+    /// Cards, plus one quiet line when the last attempt failed behind them.
+    case cards(note: String?)
+
+    static func resolve(
+        module: Module<QuotaSnapshot>,
+        providers: [ProviderQuota],
+        hasEnabledProviders: Bool
+    ) -> QuotaColumnState {
+        if case .unavailable(.toolMissing) = module.status { return .toolMissing }
+        guard hasEnabledProviders else { return .noProvidersEnabled }
+        guard providers.isEmpty else { return .cards(note: failureNote(module)) }
+        return .noReadingYet(failureNote(module) ?? "Reading quota windows…")
+    }
+
+    /// Wording for a module-level failure.
+    ///
+    /// Deliberately excludes `module.detail`: raw tool and credential errors stay in the
+    /// diagnostics window and never reach the daily dashboard. The closing sentence
+    /// follows what is actually on screen, because "showing the previous reading" is a
+    /// lie when no reading has ever arrived.
+    private static func failureNote(_ module: Module<QuotaSnapshot>) -> String? {
+        let fallback = module.value == nil
+            ? "No quota windows have been read yet."
+            : "Showing the previous reading."
+        switch module.status {
+        case .fresh, .loading, .unavailable:
+            return nil
+        case .signedOut:
+            return "No provider is signed in. Sign in with the provider's CLI and the next "
+                + "refresh will pick it up."
+        case let .stale(reason):
+            switch reason {
+            case .timedOut:
+                return "The last refresh took too long and was stopped. " + fallback
+            case .toolFailed:
+                return "The last refresh did not complete. " + fallback
+            case .malformedOutput:
+                return "The last refresh could not be read. " + fallback
+            case let .unsupportedSchema(observed):
+                return "The quota tool reports an output version this build does not understand "
+                    + "(version \(observed)). " + fallback
+            }
+        case let .rateLimited(retryAt):
+            guard let retryAt else {
+                return "The provider is rate limiting. " + fallback
+            }
+            let formatter = DateFormatter()
+            formatter.timeStyle = .short
+            return "The provider is rate limiting. Retrying at \(formatter.string(from: retryAt))."
+        }
+    }
+}
+
 /// The quota column: one card per enabled provider.
 struct QuotaColumn: View {
     let module: Module<QuotaSnapshot>
     let providers: [ProviderQuota]
+    /// Whether anything is configured to be watched at all. Distinct from `providers`
+    /// being empty, which also happens while no reading has arrived.
+    let hasEnabledProviders: Bool
     let now: Date
     let isCompact: Bool
 
@@ -12,72 +82,41 @@ struct QuotaColumn: View {
 
     var body: some View {
         Panel(title: "Model quota") {
-            switch module.status {
-            case .unavailable(.toolMissing):
-                // The whole column collapses to a hint. System health is untouched.
+            switch QuotaColumnState.resolve(
+                module: module, providers: providers, hasEnabledProviders: hasEnabledProviders
+            ) {
+            case .toolMissing:
                 QuietNote(
                     text: "The quota tool is not installed, so no quota windows can be read. "
                         + "System readings are unaffected.",
                     severity: .notable,
                     symbolOverride: "info.circle"
                 )
-            case .loading where providers.isEmpty:
-                QuietNote(text: "Reading quota windows…")
-            default:
-                if providers.isEmpty {
-                    QuietNote(
-                        text: "No providers are enabled. Choose which to watch in Settings.",
-                        severity: .notable,
-                        symbolOverride: "info.circle"
-                    )
-                } else {
-                    VStack(spacing: VitalsTheme.Spacing.element) {
-                        ForEach(providers) { provider in
-                            ProviderCard(
-                                provider: provider,
-                                now: now,
-                                isStale: module.isShowingStaleValue,
-                                isCompact: isCompact
-                            )
-                        }
-                        // A module-level failure gets one quiet line, not a banner, and only after
-                        // the retained values have been rendered.
-                        if let note = moduleNote {
-                            QuietNote(text: note, severity: Severity.module(module.status))
-                        }
+            case .noProvidersEnabled:
+                QuietNote(
+                    text: "No providers are enabled. Choose which to watch in Settings.",
+                    severity: .notable,
+                    symbolOverride: "info.circle"
+                )
+            case let .noReadingYet(note):
+                QuietNote(text: note, severity: Severity.module(module.status))
+            case let .cards(note):
+                VStack(spacing: VitalsTheme.Spacing.element) {
+                    ForEach(providers) { provider in
+                        ProviderCard(
+                            provider: provider,
+                            now: now,
+                            isStale: module.isShowingStaleValue,
+                            isCompact: isCompact
+                        )
+                    }
+                    // A module-level failure gets one quiet line, not a banner, and only after
+                    // the retained values have been rendered.
+                    if let note {
+                        QuietNote(text: note, severity: Severity.module(module.status))
                     }
                 }
             }
-        }
-    }
-
-    /// Wording for a module-level failure.
-    ///
-    /// Deliberately excludes `module.detail`: raw tool and credential errors stay in the
-    /// diagnostics window and never reach the daily dashboard.
-    private var moduleNote: String? {
-        switch module.status {
-        case .fresh, .loading, .signedOut, .unavailable:
-            return nil
-        case let .stale(reason):
-            switch reason {
-            case .timedOut:
-                return "The last refresh took too long and was stopped. Showing the previous reading."
-            case .toolFailed:
-                return "The last refresh did not complete. Showing the previous reading."
-            case .malformedOutput:
-                return "The last refresh could not be read. Showing the previous reading."
-            case let .unsupportedSchema(observed):
-                return "The quota tool reports an output version this build does not understand "
-                    + "(version \(observed)). Showing the previous reading."
-            }
-        case let .rateLimited(retryAt):
-            guard let retryAt else {
-                return "The provider is rate limiting. Showing the previous reading."
-            }
-            let formatter = DateFormatter()
-            formatter.timeStyle = .short
-            return "The provider is rate limiting. Retrying at \(formatter.string(from: retryAt))."
         }
     }
 }

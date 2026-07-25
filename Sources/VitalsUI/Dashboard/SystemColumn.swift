@@ -139,20 +139,37 @@ private struct CPURow: View {
 }
 
 private struct MemoryRow: View {
-    let memory: MemoryUsage
+    let memory: MemoryUsage?
 
     @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
+        if let memory {
+            reading(memory)
+        } else {
+            // Absent, not zero. A failed page-count read has no percentage, and an empty
+            // rail beside "0%" would read as a machine using no memory at all.
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+                MicroLabel(text: "Memory")
+                QuietNote(text: "No reading for this sample. The next one recovers it.")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Memory")
+            .accessibilityValue("no reading for this sample")
+        }
+    }
+
+    private func reading(_ memory: MemoryUsage) -> some View {
         let severity = Severity.memory(pressure: memory.pressure)
-        SystemRow(
+        return SystemRow(
             label: "Memory",
             value: "\(Int((memory.usedFraction * 100).rounded()))%",
             fraction: memory.usedFraction,
             // Pressure, not raw used percentage, decides whether this reads as a problem:
             // used% on macOS runs high while the machine is completely healthy.
             severity: severity,
-            accessibilityValue: accessibilityValue
+            accessibilityValue: Self.accessibilityValue(memory)
         ) {
             VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 Text("\(memory.used.formatted()) / \(memory.total.formatted())")
@@ -168,7 +185,7 @@ private struct MemoryRow: View {
         }
     }
 
-    private var accessibilityValue: String {
+    private static func accessibilityValue(_ memory: MemoryUsage) -> String {
         "\(Int((memory.usedFraction * 100).rounded())) percent used, "
             + "\(memory.used.formatted()) of \(memory.total.formatted()), "
             + "memory pressure \(memory.pressure.label.lowercased())"
@@ -364,10 +381,12 @@ struct CompactSystemStrip: View {
             )
             cell(
                 "Mem",
-                "\(Int((metrics.memory.usedFraction * 100).rounded()))%",
-                Severity.memory(pressure: metrics.memory.pressure),
-                spoken: "\(Int((metrics.memory.usedFraction * 100).rounded())) percent used, "
-                    + "pressure \(metrics.memory.pressure.label.lowercased())"
+                metrics.memory.map { "\(Int(($0.usedFraction * 100).rounded()))%" },
+                metrics.memory.map { Severity.memory(pressure: $0.pressure) } ?? .calm,
+                spoken: metrics.memory.map {
+                    "\(Int(($0.usedFraction * 100).rounded())) percent used, "
+                        + "pressure \($0.pressure.label.lowercased())"
+                } ?? "no reading for this sample"
             )
             if let battery = metrics.battery {
                 cell(

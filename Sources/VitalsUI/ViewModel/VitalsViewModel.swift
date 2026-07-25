@@ -53,6 +53,9 @@ public final class VitalsViewModel {
     public var isShowingSetup: Bool { !preferences.hasCompletedSetup }
 
     private var samplingTask: Task<Void, Never>?
+    /// The work the last preference change started, kept so it can be awaited.
+    @ObservationIgnored
+    private var preferenceWork: Task<Void, Never>?
     /// Windows currently visible, by identifier.
     ///
     /// Sampling runs while any window is visible. A single flag would mean closing the
@@ -175,16 +178,31 @@ public final class VitalsViewModel {
 
     private func applyPreferenceChange(from previous: VitalsPreferences) {
         let providers = preferences.providersToQuery
-        if providers != previous.providersToQuery {
-            Task { [engine] in
+        let providersChanged = providers != previous.providersToQuery
+        let rollUpHelpers = preferences.rollUpHelpers
+        let rollUpChanged = rollUpHelpers != previous.rollUpHelpers
+        guard providersChanged || rollUpChanged else { return }
+
+        preferenceWork = Task { [weak self] in
+            guard let self else { return }
+            if rollUpChanged { await engine.setRollUpHelpers(rollUpHelpers) }
+            if providersChanged {
                 await engine.setProviders(providers)
-                await engine.refreshQuota(trigger: .manual)
+                // The result is published, not merely produced. Leaving it inside the engine
+                // meant a newly enabled provider was queried, answered, and then not shown
+                // until the background cadence came round again.
+                quotaModule = await engine.refreshQuota(trigger: .manual).quota
+                await refreshDerivedState()
             }
         }
-        if preferences.rollUpHelpers != previous.rollUpHelpers {
-            let enabled = preferences.rollUpHelpers
-            Task { [engine] in await engine.setRollUpHelpers(enabled) }
-        }
+    }
+
+    /// Awaits work started by the last preference change.
+    ///
+    /// A preference change is applied from a `didSet`, which cannot be awaited by the
+    /// caller. This exists so a test can observe the published result rather than race it.
+    func settlePendingPreferenceWork() async {
+        await preferenceWork?.value
     }
 
     // MARK: - Derived presentation state
@@ -195,6 +213,13 @@ public final class VitalsViewModel {
         guard let snapshot = quotaModule.value else { return [] }
         return preferences.providersToQuery.compactMap(snapshot.provider)
     }
+
+    /// Whether anything is configured to be watched.
+    ///
+    /// Deliberately separate from `providerCards.isEmpty`, which is also true while the
+    /// first reading is outstanding or has failed - a state that must not be reported to
+    /// the user as "you have not enabled anything".
+    public var hasEnabledProviders: Bool { !preferences.providersToQuery.isEmpty }
 
     /// Process groups in the current sort order.
     ///

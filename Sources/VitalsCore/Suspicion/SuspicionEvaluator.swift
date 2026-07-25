@@ -393,13 +393,16 @@ public struct SuspicionEvaluator: Sendable {
             )
         }
         if let share = context.swapAttributionShare[group.groupID], share > thresholds.swapAttributionFraction {
-            return .fired(
-                SignalHit(
-                    signal: .multipleSymptoms,
-                    detail: "its own footprint growth accounts for \(Int(share * 100))% of the "
-                        + "\(context.windowSwapGrowth.formatted()) of swap growth in this window"
-                )
-            )
+            let growth = context.windowGrowth[group.groupID] ?? .zero
+            // A share above 100% is a real reading - the group grew by more than the machine
+            // swapped - but it cannot be phrased as a percentage of the swap growth without
+            // reading as arithmetic nonsense.
+            let detail = share >= 1
+                ? "its own footprint growth of \(growth.formatted()) exceeds the "
+                    + "\(context.windowSwapGrowth.formatted()) of swap growth in this window"
+                : "its own footprint growth accounts for \(Int(share * 100))% of the "
+                    + "\(context.windowSwapGrowth.formatted()) of swap growth in this window"
+            return .fired(SignalHit(signal: .multipleSymptoms, detail: detail))
         }
         guard includeMissDetails else { return silentMiss(.multipleSymptoms) }
         if !inTopCPU && !inTopGrowth {
@@ -426,6 +429,9 @@ struct RankingContext: Sendable {
     let topByCPU: Set<String>
     let topByGrowth: Set<String>
     let swapAttributionShare: [String: Double]
+    /// Each group's footprint movement across the window, kept so a firing signal can
+    /// state the measurement it fired on rather than only its ratio.
+    let windowGrowth: [String: ByteCount]
     let windowSwapGrowth: ByteCount
     let machineDegradedNow: Bool
     let machineDegradedFor: TimeInterval?
@@ -500,12 +506,19 @@ struct RankingContext: Sendable {
         // Attribution is honest about what it is: the share of measured swap growth that this
         // group's own footprint growth could account for. It is a comparison of two measured
         // numbers, not a claim that the kernel swapped this group's pages.
+        //
+        // Both sides are floored for the same reason the two rankings above are. Without the
+        // machine-side floor, four megabytes of ordinary swap noise makes a denominator that
+        // any wandering group clears; without the group-side floor, the numerator is drift
+        // rather than a symptom. A ratio of two immaterial numbers is not evidence, and the
+        // rendered sentence - "accounts for 1250% of the 4 MB of swap growth" - said so.
         var shares: [String: Double] = [:]
-        if swapGrowth > .zero {
-            for (groupID, growth) in growthByGroup where growth > .zero {
+        if swapGrowth >= thresholds.swapGrowthThreshold {
+            for (groupID, growth) in growthByGroup where growth >= thresholds.rankingGrowthFloor {
                 shares[groupID] = Double(growth.bytes) / Double(swapGrowth.bytes)
             }
         }
         swapAttributionShare = shares
+        windowGrowth = growthByGroup
     }
 }

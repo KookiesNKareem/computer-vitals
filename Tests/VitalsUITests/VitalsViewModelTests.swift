@@ -87,6 +87,126 @@ final class VitalsViewModelTests: XCTestCase {
         XCTAssertEqual(model.providerCards.map(\.provider), [.claude, .codex])
     }
 
+    /// Enabling a provider must show it now, not at the next background cadence. The
+    /// refresh it triggers is published rather than left inside the engine, and a changed
+    /// provider scope is a different question so the manual floor does not withhold it.
+    func testEnablingAProviderPublishesTheNewReadingImmediately() async {
+        let (model, _) = makeModel(
+            preferences: VitalsPreferences(enabledProviders: [.claude], hasCompletedSetup: true)
+        )
+        await model.refresh()
+        XCTAssertEqual(model.providerCards.map(\.provider), [.claude])
+
+        model.preferences.enabledProviders = [.claude, .codex]
+        await model.settlePendingPreferenceWork()
+
+        XCTAssertEqual(
+            model.providerCards.map(\.provider), [.claude, .codex],
+            "a newly enabled provider must not be missing until the background cadence comes round"
+        )
+    }
+
+    // MARK: - What the quota column says when it has no cards
+
+    /// The state the user sees after a failed first refresh. Both providers are enabled, so
+    /// telling them nothing is enabled is a factually wrong statement about their own
+    /// settings - and it hides the wording that describes what actually happened.
+    func testFailedFirstQuotaRefreshNamesTheFailureRatherThanTheSettings() async {
+        let (model, _) = makeModel(quotaOutcome: .timedOut)
+        await model.refresh()
+
+        XCTAssertTrue(model.providerCards.isEmpty)
+        XCTAssertTrue(model.hasEnabledProviders)
+
+        let state = QuotaColumnState.resolve(
+            module: model.quotaModule,
+            providers: model.providerCards,
+            hasEnabledProviders: model.hasEnabledProviders
+        )
+        guard case let .noReadingYet(note) = state else {
+            return XCTFail("expected the failure to be named, got \(state)")
+        }
+        XCTAssertTrue(note.contains("took too long"), note)
+        XCTAssertTrue(note.contains("No quota windows have been read yet."), note)
+        XCTAssertFalse(note.contains("previous reading"), "there is no previous reading to show")
+    }
+
+    /// The settings message belongs to exactly one state: nothing is enabled.
+    func testTheSettingsMessageAppearsOnlyWhenNothingIsEnabled() async {
+        let (model, _) = makeModel(
+            preferences: VitalsPreferences(enabledProviders: [], hasCompletedSetup: true),
+            quotaOutcome: .timedOut
+        )
+        await model.refresh()
+
+        XCTAssertFalse(model.hasEnabledProviders)
+        XCTAssertEqual(
+            QuotaColumnState.resolve(
+                module: model.quotaModule,
+                providers: model.providerCards,
+                hasEnabledProviders: model.hasEnabledProviders
+            ),
+            .noProvidersEnabled
+        )
+    }
+
+    /// A failure *after* a good reading keeps the cards and says the retained value is what
+    /// is on screen, which is the opposite closing sentence from the case above.
+    func testFailureAfterAGoodReadingKeepsTheCardsAndSaysSo() async {
+        let clock = SyntheticClock()
+        let store = InMemoryPreferenceStore(VitalsPreferences(hasCompletedSetup: true))
+        let runner = SequencedQuotaRunner(
+            outcomes: [.success(Data(UIFixtures.healthyQuotaJSON.utf8)), .timedOut]
+        )
+        let model = VitalsViewModel(
+            engine: VitalsEngine(quotaRunner: runner, clock: clock),
+            preferenceStore: store,
+            clock: clock
+        )
+
+        await model.refresh()
+        clock.advance(by: 60)
+        await model.refresh()
+
+        let state = QuotaColumnState.resolve(
+            module: model.quotaModule,
+            providers: model.providerCards,
+            hasEnabledProviders: model.hasEnabledProviders
+        )
+        guard case let .cards(note) = state, let note else {
+            return XCTFail("expected retained cards with a failure line, got \(state)")
+        }
+        XCTAssertTrue(note.contains("Showing the previous reading."), note)
+    }
+
+    /// Before anything has been attempted the column waits, and says so without blaming
+    /// anything.
+    func testLoadingBeforeTheFirstAttemptSaysItIsReading() {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        XCTAssertEqual(
+            QuotaColumnState.resolve(
+                module: model.quotaModule,
+                providers: model.providerCards,
+                hasEnabledProviders: model.hasEnabledProviders
+            ),
+            .noReadingYet("Reading quota windows…")
+        )
+    }
+
+    /// A missing tool still collapses the whole column, whatever else is true.
+    func testMissingToolOutranksEveryOtherQuotaState() async {
+        let (model, _) = makeModel(quotaOutcome: .notInstalled)
+        await model.refresh()
+        XCTAssertEqual(
+            QuotaColumnState.resolve(
+                module: model.quotaModule,
+                providers: model.providerCards,
+                hasEnabledProviders: model.hasEnabledProviders
+            ),
+            .toolMissing
+        )
+    }
+
     // MARK: - Degradation reaches the view model honestly
 
     func testMissingQuotaToolLeavesSystemReadingsIntact() async {

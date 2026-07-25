@@ -53,6 +53,7 @@ public struct DashboardView: View {
         let quota = QuotaColumn(
             module: model.quotaModule,
             providers: model.providerCards,
+            hasEnabledProviders: model.hasEnabledProviders,
             now: model.now,
             isCompact: isCompact
         )

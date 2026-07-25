@@ -138,6 +138,17 @@ public struct ProcessHistoryStore: Sendable {
         }
     }
 
+    /// Records a pass that produced no usable machine condition.
+    ///
+    /// Every signal rests on correlating a group with the machine, so a pass with no
+    /// machine reading cannot be recorded with an invented one. It is treated exactly like
+    /// a sampling gap: nothing is appended, and the window stays incomplete - and therefore
+    /// unjudged - until a full one has been rebuilt from real readings.
+    public mutating func recordUnreadableMachine(uptime: Double) {
+        gapEndedAtUptime = uptime
+        lastSampleUptime = uptime
+    }
+
     /// Samples inside the current observation window for one group.
     ///
     /// Returns a slice rather than a copy. On a busy Mac there are several hundred groups and

@@ -18,11 +18,11 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `ProcessGroupingTests` | rollup arithmetic, PID-reuse identity, growth deltas, membership growth, both sort orders, permission honesty |
 | `SuspicionSignalTests` | each of S1-S4 at its exact threshold boundary, and the magnitude floors |
 | `SuspicionLevelTests` | the machine-health gate, level assignment, cleared groups, size-invariance |
-| `SuspicionHistoryTests` | too-young windows, gaps, gap recovery, starved sampling, process exit, membership replacement, bounded history |
+| `SuspicionHistoryTests` | too-young windows, gaps, gap recovery, starved sampling, a pass with no machine reading, process exit, membership replacement, bounded history |
 | `SuspicionFalsePositiveTests` | the acceptance corpus - see [SUSPICION.md](SUSPICION.md#how-this-is-verified) |
 | `VitalsThemeTests` | measured WCAG contrast for every ink tier and semantic hue, on every surface, in both contrast variants |
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
-| `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, sort orders, manual-refresh discipline, preference persistence |
+| `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says when it has no cards, sort orders, manual-refresh discipline, preference persistence |
 
 ## How determinism is achieved
 
@@ -101,6 +101,7 @@ States worth reviewing as a set, because inconsistencies only show up in compari
 | Healthy dashboard | ordinary use |
 | Quota warning and critical | wait for a window to fall below 25% and 10% |
 | Quota tool missing | temporarily rename the tool on `PATH` |
+| Quota failing before any reading | point `PATH` at a stub that exits non-zero - the column names the failure, never "no providers are enabled" |
 | Narrow and compact | resize below 720 pt, then below 460 pt |
 | Increased contrast | `open -F --env CV_FORCE_HIGH_CONTRAST=1 'dist/Computer Vitals.app'` |
 | Reduced motion | System Settings › Accessibility › Display › Reduce motion |

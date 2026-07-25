@@ -332,6 +332,81 @@ final class SuspicionSignalTests: XCTestCase {
         )
     }
 
+    /// The swap-attribution path needs the same magnitude floors as the two rankings beside
+    /// it. A machine that swapped four megabytes has a denominator any wandering group
+    /// clears, which fired S4 for every group at once and rendered evidence reading
+    /// "accounts for 1250% of the 4 MB of swap growth in this window".
+    func testSwapAttributionIgnoresImmaterialSwapMovement() {
+        let total = thresholds.expectedSampleCount
+        var scenario = SuspicionScenario()
+        scenario.ticks = (0..<total).map { index in
+            SuspicionScenario.Tick(
+                groups: [
+                    // ~50 MB of ordinary drift on a large browser group: nowhere near any bar.
+                    SuspicionScenario.group(
+                        "browser", cpu: 4, footprint: .megabytes(4_500 + Double(index) * 0.34)
+                    ),
+                    SuspicionScenario.group("quiet", cpu: 1, footprint: .megabytes(80)),
+                ],
+                // 4 MB of swap movement across the whole window.
+                machine: SuspicionScenario.machine(
+                    swap: .megabytes(1_000 + Double(index) * 0.027)
+                ),
+                interval: thresholds.sampleInterval
+            )
+        }
+        let report = scenario.replay().report
+        XCTAssertFalse(
+            report.signals("browser").contains(.multipleSymptoms),
+            "swap noise must not become a denominator that manufactures attribution"
+        )
+        XCTAssertTrue(report.labelledGroupIDs.isEmpty, "an ordinary browsing window must stay silent")
+    }
+
+    /// The other half of that floor: material swap growth still attributes, and states the
+    /// two measured numbers rather than a percentage above one hundred.
+    func testSwapAttributionStillFiresOnMaterialSwapGrowth() throws {
+        let total = thresholds.expectedSampleCount
+
+        func scenario(groupGrowthPerTick: Double) -> SuspicionScenario {
+            var scenario = SuspicionScenario()
+            scenario.ticks = (0..<total).map { index in
+                SuspicionScenario.Tick(
+                    groups: [
+                        // No CPU at all, so the two-ranking path cannot fire and only
+                        // attribution can produce the hit.
+                        SuspicionScenario.group(
+                            "leaker",
+                            cpu: 0,
+                            footprint: .megabytes(1_000 + Double(index) * groupGrowthPerTick)
+                        )
+                    ],
+                    machine: SuspicionScenario.machine(
+                        swap: .megabytes(1_000 + Double(index) * 5.4)  // ~800 MB of growth
+                    ),
+                    interval: thresholds.sampleInterval
+                )
+            }
+            return scenario
+        }
+
+        // Growth below the swap growth: a genuine percentage.
+        let partial = scenario(groupGrowthPerTick: 3.4).replay().report  // ~500 MB
+        let partialHit = try XCTUnwrap(
+            partial.verdict("leaker").reasons.first { $0.signal == .multipleSymptoms }
+        )
+        XCTAssertTrue(partialHit.detail.contains("accounts for"), partialHit.detail)
+        XCTAssertTrue(partialHit.detail.contains("6"), "expected a share in the sixties: \(partialHit.detail)")
+
+        // Growth beyond the swap growth: stated as the comparison it is, never as "312%".
+        let dominant = scenario(groupGrowthPerTick: 20).replay().report  // ~3 GB
+        let dominantHit = try XCTUnwrap(
+            dominant.verdict("leaker").reasons.first { $0.signal == .multipleSymptoms }
+        )
+        XCTAssertTrue(dominantHit.detail.contains("exceeds"), dominantHit.detail)
+        XCTAssertFalse(dominantHit.detail.contains("%"), "a share above 100% is not a percentage of anything")
+    }
+
     // MARK: - Signal metadata
 
     /// Every label must carry its firing signals with measured values, so no label can

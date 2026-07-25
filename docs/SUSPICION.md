@@ -82,9 +82,19 @@ Without those floors, "top 3" is satisfied by the three least idle groups on a c
 machine - measured against a live seven-minute run on a healthy Mac, the unfloored version
 produced 63 spurious "worth checking" labels during ordinary web browsing.
 
+The swap attribution is floored on both sides for the same reason: the machine must have
+swapped at least **250 MB** across the window, and the group must have grown at least
+**250 MB** of its own.
+Without the machine-side floor, four megabytes of ordinary swap noise is a denominator that
+any wandering group clears, so every group that moved more than 1.6 MB fires at once - and
+the evidence line reads "accounts for 1250% of the 4 MB of swap growth in this window".
+A ratio between two immaterial numbers is not evidence.
+
 The swap attribution is honest about what it is: a comparison of two measured numbers, the
 group's own footprint growth against the machine's swap growth. It is not a claim that the
 kernel swapped this group's pages.
+When the group grew by more than the machine swapped, the evidence says so in those terms
+rather than reporting a percentage above one hundred.
 
 ## Earning a label
 

@@ -234,13 +234,17 @@ public struct SuspicionReport: Sendable {
     )
 
     /// The single highest verdict, which is all the daily window shows.
+    ///
+    /// Strongest first, then by group identity. The tie-break is load-bearing rather than
+    /// cosmetic: `verdicts` is a dictionary rebuilt every tick, so picking whichever entry
+    /// iteration reached first let the one banner on the daily window flip between equally
+    /// ranked groups with no change in the evidence underneath it.
     public var headline: (groupID: String, suspicion: Suspicion)? {
-        if let strong = verdicts.first(where: { $0.value.isStrong }) {
-            return (strong.key, strong.value)
-        }
-        if let checking = verdicts.first(where: { $0.value.hasLabel }) {
-            return (checking.key, checking.value)
-        }
-        return nil
+        let best = verdicts
+            .filter { $0.value.hasLabel }
+            .min { lhs, rhs in
+                (lhs.value.isStrong ? 0 : 1, lhs.key) < (rhs.value.isStrong ? 0 : 1, rhs.key)
+            }
+        return best.map { ($0.key, $0.value) }
     }
 }

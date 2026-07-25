@@ -74,6 +74,34 @@ final class SamplerCalculationTests: XCTestCase {
         XCTAssertEqual(usage.appMemory, .zero)
     }
 
+    /// The absence rule, applied to memory.
+    ///
+    /// `host_statistics64` can refuse, and an all-zero page count standing in for a failed
+    /// read is not a neutral placeholder: it renders as "0%" and "0 B" under a fresh
+    /// status, which is a claim about the machine. The reading is optional so the
+    /// substitution cannot be made, and a real one is never zero.
+    func testAFabricatedZeroPageCountWouldReadAsAMeasurementSoAbsenceIsCarriedInstead() async {
+        let fabricated = MemorySampler().usage(
+            pageCounts: VMPageCounts(
+                free: 0, active: 0, inactive: 0, speculative: 0,
+                wired: 0, compressor: 0, purgeable: 0, internalPages: 0, externalPages: 0
+            ),
+            pageSize: 16_384,
+            total: ByteCount(Int64(24) * 1_073_741_824),
+            swap: nil,
+            pressure: .nominal
+        )
+        XCTAssertEqual(fabricated.used, .zero)
+        XCTAssertEqual(fabricated.available, .zero)
+        XCTAssertEqual(fabricated.usedFraction, 0, "this is what a failed read used to publish as fresh")
+
+        let metrics = await SystemSampler().sample(now: Date()).metrics
+        if let memory = metrics.memory {
+            XCTAssertGreaterThan(memory.used.bytes, 0, "a present reading is a measurement, never a stand-in")
+            XCTAssertGreaterThan(memory.available.bytes, 0)
+        }
+    }
+
     // MARK: - Mach timebase
 
     /// The mach timebase trap, and the reason `MachTimebase` exists.

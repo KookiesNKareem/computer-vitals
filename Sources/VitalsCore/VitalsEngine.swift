@@ -93,18 +93,22 @@ public actor VitalsEngine {
         let tick = await systemSampler.sample(now: now)
         let metrics = tick.metrics
 
-        history.record(
-            groups: metrics.processes.groups,
-            machine: MachineConditionSample(
-                // No CPU delta yet means no evidence of business, which is the right
-                // reading for the first tick: the machine cannot be judged degraded on a
-                // sample that does not exist.
-                cpuBusyPercent: metrics.cpu.busyPercent ?? 0,
-                pressure: metrics.memory.pressure,
-                swapUsed: metrics.memory.swapUsed
-            ),
-            uptime: tick.uptime
-        )
+        if let memory = metrics.memory {
+            history.record(
+                groups: metrics.processes.groups,
+                machine: MachineConditionSample(
+                    // No CPU delta yet means no evidence of business, which is the right
+                    // reading for the first tick: the machine cannot be judged degraded on a
+                    // sample that does not exist.
+                    cpuBusyPercent: metrics.cpu.busyPercent ?? 0,
+                    pressure: memory.pressure,
+                    swapUsed: memory.swapUsed
+                ),
+                uptime: tick.uptime
+            )
+        } else {
+            history.recordUnreadableMachine(uptime: tick.uptime)
+        }
         let report = evaluator.evaluate(
             groups: metrics.processes.groups, history: history, uptime: tick.uptime
         )

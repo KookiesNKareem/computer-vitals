@@ -133,6 +133,58 @@ final class SuspicionHistoryTests: XCTestCase {
         XCTAssertFalse(scenario.replay().report.verdict("node").hasLabel)
     }
 
+    // MARK: - A pass with no machine reading
+
+    /// The machine reading can fail: `host_statistics64` returns no page counts and there
+    /// is no pressure or swap figure for that instant. Every signal correlates a group
+    /// against the machine, so recording a fabricated nominal-and-zero condition would put
+    /// evidence into the series that was never measured. It counts as a gap instead.
+    func testAPassWithNoMachineReadingSuppressesEveryLabel() {
+        let count = thresholds.expectedSampleCount
+        let evaluator = SuspicionEvaluator(thresholds: thresholds)
+
+        func replay(unreadableAt unreadable: Int?) -> SuspicionReport {
+            var history = ProcessHistoryStore(thresholds: thresholds)
+            var uptime = 5_000.0
+            var report = SuspicionReport.empty
+            for (index, tick) in runawayTicks(count: count).enumerated() {
+                uptime += tick.interval
+                let groups = tick.groups.map { spec in
+                    ProcessGroup(
+                        groupID: spec.groupID,
+                        displayName: spec.displayName,
+                        members: (0..<spec.memberCount).map {
+                            ProcessKey(pid: Int32(1_000 + $0), startedAtUptime: 100)
+                        },
+                        cpuPercent: spec.cpuPercent,
+                        footprint: spec.footprint,
+                        footprintDelta: .zero,
+                        growth: .steady
+                    )
+                }
+                if index == unreadable {
+                    history.recordUnreadableMachine(uptime: uptime)
+                } else {
+                    history.record(groups: groups, machine: tick.machine, uptime: uptime)
+                }
+                report = evaluator.evaluate(groups: groups, history: history, uptime: uptime)
+            }
+            return report
+        }
+
+        XCTAssertTrue(
+            replay(unreadableAt: nil).verdict("node").isStrong,
+            "the uninterrupted series is a genuine runaway, so the suppression has something to suppress"
+        )
+
+        let interrupted = replay(unreadableAt: count - 10)
+        XCTAssertFalse(interrupted.window.isComplete)
+        XCTAssertTrue(
+            interrupted.labelledGroupIDs.isEmpty,
+            "a window containing a pass the machine could not be read for cannot be judged"
+        )
+    }
+
     // MARK: - Process exit
 
     /// A group that is gone carries no label, and its history is dropped rather than

@@ -86,17 +86,17 @@ public actor SystemSampler {
         let loadAverage = cpuSampler.readLoadAverage() ?? (0, 0, 0)
         let cpu = CPULoad(busyPercent: busy, userPercent: user, systemPercent: system, loadAverage: loadAverage)
 
-        let pageCounts = memorySampler.readPageCounts()
-        let memory = memorySampler.usage(
-            pageCounts: pageCounts ?? VMPageCounts(
-                free: 0, active: 0, inactive: 0, speculative: 0,
-                wired: 0, compressor: 0, purgeable: 0, internalPages: 0, externalPages: 0
-            ),
-            pageSize: pageSize,
-            total: totalMemory,
-            swap: memorySampler.readSwap(),
-            pressure: memorySampler.readPressure()
-        )
+        // A failed page-count read has no reading, and a fabricated all-zero one would be
+        // published as "0% used" under a fresh status. Absence travels instead.
+        let memory = memorySampler.readPageCounts().map { pageCounts in
+            memorySampler.usage(
+                pageCounts: pageCounts,
+                pageSize: pageSize,
+                total: totalMemory,
+                swap: memorySampler.readSwap(),
+                pressure: memorySampler.readPressure()
+            )
+        }
 
         let reading = processSampler.read()
         let survey = grouper.survey(current: reading, baseline: processBaseline)

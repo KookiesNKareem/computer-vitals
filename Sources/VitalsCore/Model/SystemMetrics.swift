@@ -206,7 +206,9 @@ public struct DiskCapacity: Equatable, Sendable {
 public struct SystemMetrics: Sendable {
     public var topology: CPUTopology
     public var cpu: CPULoad
-    public var memory: MemoryUsage
+    /// Nil when the kernel did not return page counts for this pass. Absent, not zero:
+    /// substituting an all-zero page count renders "0%" and "0 B" as measurements.
+    public var memory: MemoryUsage?
     /// Nil on a machine with no battery. Absent, not zero.
     public var battery: BatteryState?
     /// Nil on the very first tick, because throughput is a delta between two
@@ -220,7 +222,7 @@ public struct SystemMetrics: Sendable {
     public init(
         topology: CPUTopology,
         cpu: CPULoad,
-        memory: MemoryUsage,
+        memory: MemoryUsage?,
         battery: BatteryState?,
         network: NetworkThroughput?,
         disk: DiskCapacity?,

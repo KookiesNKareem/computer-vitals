@@ -255,15 +255,24 @@ struct MachineContextPanel: View {
         Panel(title: "Machine context") {
             if let metrics {
                 VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
-                    contextRow(
-                        "Memory pressure",
-                        value: metrics.memory.pressure.label,
-                        severity: Severity.memory(pressure: metrics.memory.pressure),
-                        detail: [
-                            "\(Int(metrics.memory.availableFraction * 100))% available",
-                            "swap \(metrics.memory.swapUsed.formatted()) of \(metrics.memory.swapTotal.formatted())",
-                        ]
-                    )
+                    if let memory = metrics.memory {
+                        contextRow(
+                            "Memory pressure",
+                            value: memory.pressure.label,
+                            severity: Severity.memory(pressure: memory.pressure),
+                            detail: [
+                                "\(Int(memory.availableFraction * 100))% available",
+                                "swap \(memory.swapUsed.formatted()) of \(memory.swapTotal.formatted())",
+                            ]
+                        )
+                    } else {
+                        contextRow(
+                            "Memory pressure",
+                            value: "—",
+                            severity: .calm,
+                            detail: ["no reading for this sample, so no assessment rests on one"]
+                        )
+                    }
                     contextRow(
                         "Machine health",
                         value: report.machineDegraded ? "Degraded" : "Nominal",

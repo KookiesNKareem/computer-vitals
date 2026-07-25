@@ -111,19 +111,22 @@ struct VitalsProbe {
                 metrics.cpu.loadAverage.one, metrics.cpu.loadAverage.five, metrics.cpu.loadAverage.fifteen
             )
         )
-        let memory = metrics.memory
-        print(
-            "  memory         \(memory.used.formatted()) of \(memory.total.formatted())"
-                + " (\(Int(memory.usedFraction * 100))%) · pressure \(memory.pressure.label)"
-        )
-        print(
-            "                 app \(memory.appMemory.formatted()) · wired \(memory.wired.formatted())"
-                + " · compressed \(memory.compressed.formatted()) · available \(memory.available.formatted())"
-        )
-        print("  swap           \(memory.swapUsed.formatted()) of \(memory.swapTotal.formatted())")
-        // Recorded explicitly: assuming 4096 here would be a silent 4x error on every
-        // memory number above.
-        print("  page size      \(memory.pageSize) bytes (read from the host, never assumed)")
+        if let memory = metrics.memory {
+            print(
+                "  memory         \(memory.used.formatted()) of \(memory.total.formatted())"
+                    + " (\(Int(memory.usedFraction * 100))%) · pressure \(memory.pressure.label)"
+            )
+            print(
+                "                 app \(memory.appMemory.formatted()) · wired \(memory.wired.formatted())"
+                    + " · compressed \(memory.compressed.formatted()) · available \(memory.available.formatted())"
+            )
+            print("  swap           \(memory.swapUsed.formatted()) of \(memory.swapTotal.formatted())")
+            // Recorded explicitly: assuming 4096 here would be a silent 4x error on every
+            // memory number above.
+            print("  page size      \(memory.pageSize) bytes (read from the host, never assumed)")
+        } else {
+            print("  memory         no reading (the kernel returned no page counts; never shown as 0)")
+        }
 
         if let battery = metrics.battery {
             var line = "\(battery.percent)% · \(battery.isCharging ? "charging" : "discharging")"
@@ -317,15 +320,19 @@ struct VitalsProbe {
         while Date() < deadline {
             let tick = await sampler.sample(now: Date())
             let metrics = tick.metrics
-            history.record(
-                groups: metrics.processes.groups,
-                machine: MachineConditionSample(
-                    cpuBusyPercent: metrics.cpu.busyPercent ?? 0,
-                    pressure: metrics.memory.pressure,
-                    swapUsed: metrics.memory.swapUsed
-                ),
-                uptime: tick.uptime
-            )
+            if let memory = metrics.memory {
+                history.record(
+                    groups: metrics.processes.groups,
+                    machine: MachineConditionSample(
+                        cpuBusyPercent: metrics.cpu.busyPercent ?? 0,
+                        pressure: memory.pressure,
+                        swapUsed: memory.swapUsed
+                    ),
+                    uptime: tick.uptime
+                )
+            } else {
+                history.recordUnreadableMachine(uptime: tick.uptime)
+            }
             let report = evaluator.evaluate(
                 groups: metrics.processes.groups, history: history, uptime: tick.uptime
             )

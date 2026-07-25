@@ -26,6 +26,14 @@ public actor QuotaService {
     private let clock: VitalsClock
 
     private var lastAttemptAt: Date?
+    /// The provider scope of the last attempt.
+    ///
+    /// The floors exist to stop the *same* question being asked repeatedly, which is what
+    /// makes the tool rate-limit. A newly enabled provider is a different question that the
+    /// retained value cannot answer at all, so it is not held behind them - otherwise
+    /// enabling a provider in Settings leaves it missing from the window for up to the
+    /// background interval. Repeating an identical scope is floored exactly as before.
+    private var lastRequestedProviders: [QuotaProvider]?
     /// Non-nil while a refresh is in flight, so concurrent callers join it instead of
     /// spawning another subprocess.
     private var inFlight: Task<Module<QuotaSnapshot>, Never>?
@@ -70,11 +78,17 @@ public actor QuotaService {
     public func refresh(providers: [QuotaProvider], trigger: Trigger) async -> Module<QuotaSnapshot> {
         if let inFlight { return await inFlight.value }
 
+        // A changed scope still waits out a rate-limit backoff: asking a different question
+        // does not make a rate-limited provider ready to answer.
+        let scopeChanged = lastRequestedProviders != providers
+        let backoffAllows = retryNotBefore.map { clock.now >= $0 } ?? true
+        let dueForScopeChange = scopeChanged && backoffAllows
+
         switch trigger {
         case .manual:
-            guard manualRefreshAvailability().isAvailable else { return module }
+            guard manualRefreshAvailability().isAvailable || dueForScopeChange else { return module }
         case .background:
-            guard isDueForBackgroundRefresh() else { return module }
+            guard isDueForBackgroundRefresh() || dueForScopeChange else { return module }
         }
 
         // Actor-isolated, so `apply` runs on this actor and the state it touches needs
@@ -86,6 +100,7 @@ public actor QuotaService {
         }
         inFlight = task
         lastAttemptAt = clock.now
+        lastRequestedProviders = providers
         let result = await task.value
         inFlight = nil
         return result
