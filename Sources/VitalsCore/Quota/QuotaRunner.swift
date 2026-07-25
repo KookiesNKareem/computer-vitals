@@ -38,6 +38,9 @@ public struct QuotaProcessRunner: QuotaRunning {
     /// Absolute path to the tool, resolved once at construction.
     public let executableURL: URL?
     public let timeout: TimeInterval
+    /// The already-filtered child environment. Holding this rather than the whole inherited
+    /// environment ensures unrelated values are never retained or passed to the tool.
+    private let environment: [String: String]
     /// Hard ceiling on captured output. Quota output is a few kilobytes; anything
     /// approaching this is a malfunction, not a reading.
     static let maximumOutputBytes = 1 << 20
@@ -48,8 +51,34 @@ public struct QuotaProcessRunner: QuotaRunning {
     ]
 
     public init(timeout: TimeInterval = 4, executableURL: URL? = nil) {
+        let resolvedURL = executableURL ?? Self.locateQuotaTool()
         self.timeout = timeout
-        self.executableURL = executableURL ?? Self.locateQuotaTool()
+        self.executableURL = resolvedURL
+        environment = resolvedURL.map {
+            Self.childEnvironment(
+                inherited: ProcessInfo.processInfo.environment,
+                executableURL: $0
+            )
+        } ?? [:]
+    }
+
+    /// Test seam for faithfully exercising a Finder-style environment without changing the
+    /// process running the test.
+    init(
+        timeout: TimeInterval = 4,
+        executableURL: URL?,
+        inheritedEnvironment: [String: String],
+        runtimeSearchPaths: [String]
+    ) {
+        self.timeout = timeout
+        self.executableURL = executableURL
+        environment = executableURL.map {
+            Self.childEnvironment(
+                inherited: inheritedEnvironment,
+                executableURL: $0,
+                runtimeSearchPaths: runtimeSearchPaths
+            )
+        } ?? [:]
     }
 
     public var isInstalled: Bool { executableURL != nil }
@@ -102,11 +131,6 @@ public struct QuotaProcessRunner: QuotaRunning {
             process.standardInput = FileHandle.nullDevice
             // A minimal environment: the tool needs HOME to find its own local auth
             // sources and PATH to find its runtime, and nothing else this app holds.
-            var environment: [String: String] = [:]
-            let inherited = ProcessInfo.processInfo.environment
-            for key in ["HOME", "PATH", "LANG", "TMPDIR", "USER"] {
-                if let value = inherited[key] { environment[key] = value }
-            }
             process.environment = environment
 
             do {
@@ -149,6 +173,36 @@ public struct QuotaProcessRunner: QuotaRunning {
                 gate.finish(.timedOut)
             }
         }
+    }
+
+    /// The narrow child environment plus a PATH that can execute the pinned tool's runtime.
+    ///
+    /// Finder and Spotlight do not launch apps through a login shell. Their PATH normally
+    /// contains only system directories, so an npm executable can be found at its explicit
+    /// user-level location yet fail its `#!/usr/bin/env node` shebang. Keep the environment
+    /// minimal, but include the pinned tool's directory and the same bounded runtime locations
+    /// used for discovery. Order is stable and duplicates are removed.
+    static func childEnvironment(
+        inherited: [String: String],
+        executableURL: URL,
+        runtimeSearchPaths: [String] = searchPaths
+    ) -> [String: String] {
+        var environment: [String: String] = [:]
+        for key in ["HOME", "LANG", "TMPDIR", "USER"] {
+            if let value = inherited[key] { environment[key] = value }
+        }
+
+        let inheritedPaths = inherited["PATH"]?
+            .split(separator: ":")
+            .map(String.init) ?? []
+        var seen: Set<String> = []
+        let paths = (
+            [executableURL.deletingLastPathComponent().path]
+                + runtimeSearchPaths
+                + inheritedPaths
+        ).filter { !$0.isEmpty && seen.insert($0).inserted }
+        environment["PATH"] = paths.joined(separator: ":")
+        return environment
     }
 }
 

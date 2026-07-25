@@ -36,6 +36,9 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
 - **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
   both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
   guards this - a background utility that jumps in front of the reader is a defect.
+- **Finder launches with a system-only `PATH`.** `QuotaProcessRunner` explicitly finds the npm
+  entry point, then gives its `env node` shebang the bounded runtime PATH assembled by
+  `childEnvironment`; do not replace it with the GUI process's inherited PATH.
 - **`open` discards stderr.** App-side measurements go through `os_log`; see `LaunchMetric`.
 - **`CGWindowListCopyWindowInfo(.optionOnScreenOnly)` is scoped to the caller's Space.** A window
   on another desktop looks nonexistent. `Scripts/capture-windows.swift` uses `.optionAll`.

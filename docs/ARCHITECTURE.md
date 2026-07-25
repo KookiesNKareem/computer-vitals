@@ -122,7 +122,9 @@ The scoped quota query is the only process this app spawns.
 - `--full` is never passed: it returns account identity the product does not need.
   `--allow-keychain-prompt` is never passed, so no system password dialog can appear.
 - Minimal environment, stdin closed, both pipes drained concurrently with a hard byte
-  ceiling, bounded timeout, terminated and then killed if it ignores the term.
+  ceiling, bounded timeout, terminated and then killed if it ignores the term. The child PATH
+  adds only the pinned tool's directory and the bounded Homebrew/local runtime locations:
+  Finder launches with a system-only PATH, while the npm entry point uses `env node`.
 - Never on the main thread.
 - An empty provider list never becomes an unscoped query: without `--provider` the tool
   would query every provider it knows, including the ones this product keeps disabled.

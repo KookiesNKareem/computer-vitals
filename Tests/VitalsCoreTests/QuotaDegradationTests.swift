@@ -443,4 +443,66 @@ final class QuotaDegradationTests: XCTestCase {
         let snapshot = try? QuotaParser().parse(data, requested: [])
         XCTAssertEqual(snapshot?.providers.count, 0)
     }
+
+    /// Finder launches GUI apps with a system-only PATH. The quota executable can still be
+    /// discovered at its explicit npm location, but its `#!/usr/bin/env node` shebang then
+    /// fails unless the child PATH includes the runtime location too.
+    func testFinderStyleLaunchCanRunAnEnvShebangFromAKnownRuntimeLocation() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("computer-vitals-quota-\(UUID().uuidString)")
+        let toolDirectory = root.appendingPathComponent("user-bin")
+        let runtimeDirectory = root.appendingPathComponent("runtime-bin")
+        try FileManager.default.createDirectory(
+            at: toolDirectory, withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(
+            at: runtimeDirectory, withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let runtime = runtimeDirectory.appendingPathComponent("quota-test-runtime")
+        try FileManager.default.createSymbolicLink(
+            at: runtime, withDestinationURL: URL(fileURLWithPath: "/bin/sh")
+        )
+        let tool = toolDirectory.appendingPathComponent("quota-axi")
+        let payload = #"{"schemaVersion":2,"providers":[]}"#
+        try Data(
+            """
+            #!/usr/bin/env quota-test-runtime
+            printf '%s' '\(payload)'
+            """.utf8
+        ).write(to: tool)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: tool.path
+        )
+
+        let runner = QuotaProcessRunner(
+            executableURL: tool,
+            inheritedEnvironment: [
+                "HOME": "/Users/example",
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                "SECRET_THAT_MUST_NOT_BE_COPIED": "private",
+            ],
+            runtimeSearchPaths: [runtimeDirectory.path]
+        )
+        let outcome = await runner.run(providers: [.claude])
+
+        guard case let .success(data) = outcome else {
+            return XCTFail("the env shebang should resolve under a Finder-style launch: \(outcome)")
+        }
+        XCTAssertEqual(data, Data(payload.utf8))
+        let environment = QuotaProcessRunner.childEnvironment(
+            inherited: [
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                "SECRET_THAT_MUST_NOT_BE_COPIED": "private",
+            ],
+            executableURL: tool,
+            runtimeSearchPaths: [runtimeDirectory.path]
+        )
+        XCTAssertEqual(
+            environment["PATH"],
+            "\(toolDirectory.path):\(runtimeDirectory.path):/usr/bin:/bin:/usr/sbin:/sbin"
+        )
+        XCTAssertNil(environment["SECRET_THAT_MUST_NOT_BE_COPIED"])
+    }
 }
