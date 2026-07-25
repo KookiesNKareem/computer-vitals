@@ -53,7 +53,10 @@ sleep 1
 for run in $(seq 1 "${LAUNCH_RUNS}"); do
 	CV_LAUNCH_METRIC=1 CV_EXIT_AFTER_FIRST_PAINT=1 open -F -W --env CV_LAUNCH_METRIC=1 \
 		--env CV_EXIT_AFTER_FIRST_PAINT=1 "${APP}" 2>/dev/null || true
-	MEASURED="$(log show --last 30s --predicate 'eventMessage CONTAINS "launch-to-first-paint"' --style compact 2>/dev/null | tail -1 || true)"
+	# Scoped to the app's own process: `log show`'s argument list contains the search
+	# string too, so an unscoped predicate matches the query itself and `tail -1`
+	# silently reports that instead of the measurement.
+	MEASURED="$(log show --last 30s --predicate 'process == "ComputerVitals" AND eventMessage CONTAINS "launch-to-first-paint"' --style compact 2>/dev/null | tail -1 || true)"
 	if [ -n "${MEASURED}" ]; then
 		echo "    run ${run}: ${MEASURED##*launch-to-first-paint: }"
 	else

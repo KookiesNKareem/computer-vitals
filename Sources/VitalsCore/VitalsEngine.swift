@@ -36,6 +36,8 @@ public actor VitalsEngine {
 
     private var vitals = Vitals()
     private var providers: [QuotaProvider]
+    /// Whether a pass records group history and evaluates suspicion. See `ProcessAnalysis`.
+    private let evaluatesSuspicion: Bool
     /// True while the window is visible. A glance surface nobody is looking at should
     /// cost nothing, so sampling stops when the window is closed, hidden, or occluded.
     private var isObserving = false
@@ -46,9 +48,14 @@ public actor VitalsEngine {
         providers: [QuotaProvider] = QuotaProvider.v1Providers,
         rollUpHelpers: Bool = true,
         thresholds: SuspicionThresholds = .standard,
-        clock: VitalsClock = SystemClock()
+        clock: VitalsClock = SystemClock(),
+        evaluatesSuspicion: Bool = ProcessAnalysis.participatesInSampling
     ) {
-        self.systemSampler = systemSampler ?? SystemSampler(rollUpHelpers: rollUpHelpers)
+        self.evaluatesSuspicion = evaluatesSuspicion
+        self.systemSampler = systemSampler ?? SystemSampler(
+            rollUpHelpers: rollUpHelpers,
+            samplesProcesses: evaluatesSuspicion
+        )
         quotaService = QuotaService(runner: quotaRunner, clock: clock)
         evaluator = SuspicionEvaluator(thresholds: thresholds)
         history = ProcessHistoryStore(thresholds: thresholds)
@@ -92,6 +99,15 @@ public actor VitalsEngine {
         let now = clock.now
         let tick = await systemSampler.sample(now: now)
         let metrics = tick.metrics
+
+        // With every consumer of groups and verdicts dormant, the sampler returns no
+        // processes, so there is nothing to record a history for and nothing to judge.
+        // Machine health below is unaffected: it is read natively and independently.
+        guard evaluatesSuspicion else {
+            vitals.system.succeed(metrics, at: now)
+            vitals.suspicion = .empty
+            return vitals
+        }
 
         if let memory = metrics.memory {
             history.record(

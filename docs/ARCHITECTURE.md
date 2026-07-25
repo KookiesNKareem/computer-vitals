@@ -251,7 +251,11 @@ Its only remaining caller is `DiagnosticsView`, which is itself dormant, so noth
 It still carries the suspicion banner, the roll-up of helper processes, and the in-product unit explanation; it stays in `Dashboard/` because that is where it belongs if it returns.
 
 The suspicion engine underneath both is untouched and still fully tested - see [SUSPICION.md](SUSPICION.md).
-It is evaluated on every sample and simply has nowhere to show its results.
+
+It is no longer evaluated on ordinary samples, because nothing can display the result.
+`ProcessAnalysis.participatesInSampling` is the single switch: while it is false, a pass skips process enumeration, grouping, history recording, and the S1-S4 evaluation entirely, and uptime is read straight from the monotonic clock instead of from the process reading.
+That is what brought idle CPU under its budget - the dormant work was roughly 25x the cost of everything the dashboard actually displays; see [PERFORMANCE.md](PERFORMANCE.md).
+Turning it back on restores the full pass, and `DormantProcessSamplingTests` proves both directions: an ordinary sample enumerates nothing, and the preserved implementation still groups a real machine when reconnected.
 
 Where the rest of `docs/` describes "the diagnostics window" or the process panel, read it as a description of these dormant surfaces rather than of current product behaviour.
 `VitalsScenesTests` fails if either is wired back into the dashboard or the scene graph without that being a deliberate decision.

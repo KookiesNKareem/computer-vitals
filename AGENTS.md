@@ -33,6 +33,11 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
   and no route, and `ProcessPanel` is no longer on the dashboard; both are kept compiling for a
   possible return. `VitalsScenesTests` fails if any window, control, or shortcut exposes either
   again. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dormant-surfaces).
+- **Process enumeration and suspicion are disconnected from sampling**, via the single switch
+  `ProcessAnalysis.participatesInSampling`. While no surface renders them, a pass skips
+  enumeration, grouping, history, and S1-S4, and takes uptime from the monotonic clock rather
+  than from the process reading. This is what put idle CPU under its budget. Do not reconnect it
+  without a surface to justify it; `DormantProcessSamplingTests` guards both directions.
 - **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
   both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
   guards this - a background utility that jumps in front of the reader is a defect.
