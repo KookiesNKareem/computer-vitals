@@ -64,8 +64,10 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440)
-        .scenePadding()
+        // Tall enough for the whole form. Without a minimum height the Settings scene opens
+        // shorter than its content and clips the last section, which is not scrollable at that
+        // size.
+        .frame(minWidth: 460, minHeight: 600)
     }
 
     private func binding(for provider: QuotaProvider) -> Binding<Bool> {

@@ -31,7 +31,10 @@ struct ProcessPanel: View {
                         SuspicionBanner(name: headline.name, suspicion: headline.suspicion)
                     }
                     ProcessTable(groups: groups, sortOrder: sortOrder, isCompact: isCompact)
-                    if !(headline?.suspicion.hasLabel ?? false) {
+                    // Diagnostics has a full Assessment panel above this one, which already says
+                    // this at length; repeating it here would be the same message twice on one
+                    // screen.
+                    if !isDetailed, !(headline?.suspicion.hasLabel ?? false) {
                         NothingFlaggedNote(report: report)
                     }
                     UnitExplanation(coreCount: coreCount, isDetailed: isDetailed)

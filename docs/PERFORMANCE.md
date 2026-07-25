@@ -175,15 +175,22 @@ vitals-probe watch --minutes 7
 
 Runs the real engine against the real machine and reports every label it produces, with evidence.
 
-**Run 1, before the S4 magnitude floors:** 200 ticks, **0** strong-suspicion labels, but **63**
-worth-checking labels during ordinary web browsing. Zero strong labels met the stated bar, but 63
-soft labels in seven minutes is noise, and noise teaches a user to ignore the surface. The cause
-was S4's rankings having no magnitude floor: "top 3 by growth" was satisfied by the three least
-idle groups on a calm machine.
+Two seven-minute runs, both under ordinary working load with a browser, editors, a virtual
+machine, and a container runtime active.
 
-**Run 2, with the floors in place:** recorded in the repository history alongside this document.
-Both rankings now require material activity - at least 50% of one core, or at least 250 MB of
-window growth - before a position counts.
+| | Ticks | Complete window | Strong labels | Worth-checking labels | Groups tracked |
+|---|---|---|---|---|---|
+| Run 1, before the S4 magnitude floors | 200 | yes | **0** | 63 | 315 |
+| Run 2, with the floors in place | 200 | yes | **0** | **0** | 317 |
+
+Zero strong labels met the stated bar in both runs. But 63 soft labels in seven minutes of
+ordinary web browsing is noise, and noise teaches a user to ignore the surface - so run 1 was
+treated as a failure even though it passed the letter of the criterion.
+
+The cause was S4's rankings having no magnitude floor: "top 3 by footprint growth" was satisfied
+by the three least idle groups on a completely calm machine. Both rankings now require material
+activity before a position counts - at least 50% of one core, or at least 250 MB of growth across
+the window. Run 2 produced no labels of either kind.
 
 The deterministic false-positive corpus in `SuspicionFalsePositiveTests` is the actual acceptance
 gate; this live run is the check that the corpus resembles reality.

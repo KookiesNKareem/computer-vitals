@@ -127,8 +127,10 @@ struct DashboardHeader: View {
                 ControlLabel(title: "Diagnostics", systemImage: "list.bullet.rectangle", showsTitle: false)
             }
             .vitalsButton(.icon)
-            .help("Open diagnostics")
-            .keyboardShortcut("d", modifiers: .command)
+            // No keyboard shortcut here on purpose. The diagnostics scene owns Cmd-D, which puts
+            // it in the Window menu where it is discoverable; a button claiming the same chord
+            // gives two responders for one shortcut and neither reliably wins.
+            .help("Open diagnostics (Command-D)")
         }
         .padding(.horizontal, VitalsTheme.Spacing.panel)
         .padding(.vertical, VitalsTheme.Spacing.row)
