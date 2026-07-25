@@ -82,6 +82,12 @@ public enum VitalsTheme {
     public enum Layout {
         /// Below this the dashboard reflows from two columns to one.
         public static let twoColumnMinimumWidth: CGFloat = 720
+        /// The two-column split, measured on the width left after the window insets and the
+        /// gap between the columns - not on the window, so the ratio is exactly what it says.
+        /// Quota is the question the app exists to answer and gets the larger share; system
+        /// health is read at a glance and needs less.
+        public static let quotaColumnFraction: CGFloat = 0.6
+        public static var systemColumnFraction: CGFloat { 1 - quotaColumnFraction }
         /// Below this the system readings collapse to a compact strip.
         public static let compactWidth: CGFloat = 460
         public static let windowMinimumWidth: CGFloat = 380

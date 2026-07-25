@@ -105,12 +105,12 @@ daemons.
 `/usr/bin/top` sees them only because it is installed setuid root.
 
 Computer Vitals will not install a privileged helper or ask for an admin password, so those
-processes are **absent from the process surface**, and the count of them is reported in the
-diagnostics window rather than hidden.
+processes are **absent from the process surface**.
 Machine-wide CPU and memory come from `host_statistics`, which needs no privilege, so the
 summary readings stay complete even though the per-process attribution below them does not.
-The diagnostics window says so in the product, because a list that silently omits a third of
-the machine would otherwise be mistaken for a complete account of it.
+The count of unreadable processes is carried on the model and rendered by `DiagnosticsView`,
+which is dormant - see [the dormant diagnostics view](#the-dormant-diagnostics-view) - so the
+current app does not surface that count anywhere.
 
 ## The one subprocess
 
@@ -197,6 +197,34 @@ launch and on reopen.
 This is not hypothetical: with Cocoa state restoration active, quitting while the window was
 closed made the next launch restore *no windows*, leaving the app running with nothing on
 screen. A utility launched from Spotlight has to produce a window.
+
+`VitalsScenes` declares one `Window` and `Settings`, and nothing else.
+`VitalsScenesTests` asserts that, because a scene is what turns a view into a Window-menu entry, a keyboard shortcut, and a restoration entry all at once.
+
+## Dormant surfaces
+
+The shipped window is the dashboard: a quota column and a system-health column, and nothing else.
+Two built surfaces sit behind that line, retained but unreachable.
+
+### The dormant diagnostics view
+
+`Sources/VitalsUI/Diagnostics/DiagnosticsView.swift` is **not part of the shipped app**.
+It has no scene, no control, no menu item, and no shortcut, so nothing a user can do brings it on screen.
+
+It held the full process list, machine context, disk capacity, and the evidence behind every assessment including the reasons a large healthy group was cleared.
+Re-adding its `Window` scene to `VitalsScenes` is the whole of what shipping it again would take.
+
+### The dormant process panel
+
+`Sources/VitalsUI/Dashboard/ProcessPanel.swift` - "What's using this Mac" - **is no longer on the dashboard**.
+Its only remaining caller is `DiagnosticsView`, which is itself dormant, so nothing in the shipped app constructs it.
+It still carries the suspicion banner, the roll-up of helper processes, and the in-product unit explanation; it stays in `Dashboard/` because that is where it belongs if it returns.
+
+The suspicion engine underneath both is untouched and still fully tested - see [SUSPICION.md](SUSPICION.md).
+It is evaluated on every sample and simply has nowhere to show its results.
+
+Where the rest of `docs/` describes "the diagnostics window" or the process panel, read it as a description of these dormant surfaces rather than of current product behaviour.
+`VitalsScenesTests` fails if either is wired back into the dashboard or the scene graph without that being a deliberate decision.
 
 ## Storage boundaries
 

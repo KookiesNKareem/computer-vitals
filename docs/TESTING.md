@@ -103,12 +103,23 @@ States worth reviewing as a set, because inconsistencies only show up in compari
 | Quota warning and critical | wait for a window to fall below 25% and 10% |
 | Quota tool missing | temporarily rename the tool on `PATH` |
 | Quota failing before any reading | point `PATH` at a stub that exits non-zero - the column names the failure, never "no providers are enabled" |
-| Narrow and compact | resize below 720 pt, then below 460 pt |
+| Two-column split | at full width the quota column is exactly 60% and system 40% of the width left after the insets and the gap - `DashboardLayoutTests` asserts the arithmetic, this confirms it renders |
+| Narrow and compact | resize below 720 pt, then below 460 pt - both stack to one column |
 | Increased contrast | `open -F --env CV_FORCE_HIGH_CONTRAST=1 'dist/Computer Vitals.app'` |
 | Reduced motion | System Settings › Accessibility › Display › Reduce motion |
 | Differentiate without colour | System Settings › Accessibility › Display › Differentiate without color |
 | No battery | a desktop Mac, or read the code path - the row is absent, never a zero gauge |
-| Diagnostics | Cmd-D |
+
+The dashboard is the app's only window, alongside Settings, and it carries two panels: quota and system health.
+`DiagnosticsView` and `ProcessPanel` are retained in the codebase but are not part of the shipped interface - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
+`VitalsScenesTests` guards that, and a review pass should confirm it in the built app too: the Window menu must list only Computer Vitals, Cmd-D must do nothing, and no process list may appear.
+
+### Reviewing without stealing focus
+
+The app must never pull itself in front of the reader, so a review pass must not do it either.
+Do not drive the app with `activate`, `set frontmost to true`, or synthetic keystrokes: those *are* focus changes, and they make it impossible to tell whether the app raised itself or the automation did.
+Launch it with `open -g` so the window appears without activation, then read the result with `swift Scripts/capture-windows.swift`, which captures by window list rather than by focus.
+`WindowActivationTests` asserts the invariant in the source; this is how it is confirmed on screen.
 
 ## Accessibility checks
 

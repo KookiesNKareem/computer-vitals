@@ -27,8 +27,15 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
   Passing the address of a pointer variable compiles, returns success, and leaves the struct
   zeroed.
 - **`proc_pid_rusage` returns EPERM for other users' processes.** That is permanent and
-  deliberate - the app refuses privilege escalation. Do not "fix" the resulting gaps; they are
-  reported in the diagnostics window on purpose.
+  deliberate - the app refuses privilege escalation. Do not "fix" the resulting gaps; the count
+  of unreadable processes is carried on the model on purpose.
+- **Diagnostics and the process panel are dormant, not deleted.** `DiagnosticsView` has no scene
+  and no route, and `ProcessPanel` is no longer on the dashboard; both are kept compiling for a
+  possible return. `VitalsScenesTests` fails if any window, control, or shortcut exposes either
+  again. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dormant-surfaces).
+- **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
+  both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
+  guards this - a background utility that jumps in front of the reader is a defect.
 - **`open` discards stderr.** App-side measurements go through `os_log`; see `LaunchMetric`.
 - **`CGWindowListCopyWindowInfo(.optionOnScreenOnly)` is scoped to the caller's Space.** A window
   on another desktop looks nonexistent. `Scripts/capture-windows.swift` uses `.optionAll`.
