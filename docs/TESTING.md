@@ -126,14 +126,8 @@ Do not drive the app with `activate`, `set frontmost to true`, or synthetic keys
 Launch it with `open -g` so the window appears without activation, then read the result with `swift Scripts/capture-windows.swift`, which captures by window list rather than by focus.
 `WindowActivationTests` asserts the invariant in the source; this is how it is confirmed on screen.
 
-The 2026-07-25 diagnostics-retirement pass used that procedure. The process left by the earlier
-pass (PID 72899) was still alive after nine minutes, disproving an unexplained app exit; the
-harness terminated it with `SIGTERM` before launching the newly signed bundle once with
-`open -g`. The new process (PID 39957) stayed alive throughout 153 seconds of menu inspection,
-captures, breakpoint resizing, and repeated wide-to-narrow-to-wide resizing. An Accessibility
-press of the ordinary Refresh button left the frontmost PID unchanged (1300 before and after).
-The pass ended with an explicit harness `SIGTERM`, and macOS wrote no Computer Vitals crash
-report. This is the concrete termination record for both displayed instances.
+Confirm on screen that pressing the ordinary Refresh button leaves the frontmost application
+unchanged, and end the pass by terminating the app yourself rather than expecting it to exit.
 
 ## Accessibility checks
 
