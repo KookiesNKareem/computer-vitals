@@ -20,6 +20,7 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `SuspicionLevelTests` | the machine-health gate, level assignment, cleared groups, size-invariance |
 | `SuspicionHistoryTests` | too-young windows, gaps, gap recovery, starved sampling, a pass with no machine reading, process exit, membership replacement, bounded history |
 | `SuspicionFalsePositiveTests` | the acceptance corpus - see [SUSPICION.md](SUSPICION.md#how-this-is-verified) |
+| `DormantProcessSamplingTests` | an ordinary sample enumerates no processes and evaluates no suspicion, machine health and uptime survive the skip, and the preserved implementation still groups a real machine when reconnected - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
 | `VitalsThemeTests` | measured WCAG contrast for every ink tier and semantic hue, on every surface, in both contrast variants |
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
 | `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, the closing sentence following whether a reading is behind it, and which figures the card may draw and mark |
@@ -50,6 +51,8 @@ against a fixture cannot prove the syscall works: that the host reports a plausi
 that a load average comes back in a sane range, that the disk sampler reads this volume, and
 that the process sampler can see the test process itself with a non-zero footprint. They assert
 plausibility, not specific values, so they hold on any Mac.
+`DormantProcessSamplingTests` reads the real machine for the same reason: an empty enumeration
+is only evidence the work was skipped if a reconnected one on the same Mac is not empty.
 
 ## Live verification with the probe
 

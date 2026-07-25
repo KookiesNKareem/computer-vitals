@@ -78,7 +78,7 @@ Each sampler is small, has one job, and is separately testable.
 | Disk capacity | `URLResourceValues.volumeAvailableCapacityForImportantUsage` | `df -k` |
 
 **No thermal metric is collected.**
-There is no thermal sampler, no thermal field in the model, no thermal row in either window,
+There is no thermal sampler, no thermal field in the model, no thermal row in any window,
 no thermal setting, and no thermal test.
 Nothing calls `powermetrics`, `pmset -g therm`, `ProcessInfo.thermalState`, or the battery
 service's temperature key.

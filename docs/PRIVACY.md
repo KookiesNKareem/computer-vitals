@@ -25,6 +25,11 @@ Nothing leaves the machine, and nothing about the machine is written down.
 
 ## What is read about processes, and what is not
 
+In this version, nothing: the surfaces that showed processes are dormant, so ordinary sampling
+does not enumerate them at all - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
+The bounds below are what the preserved implementation reads when it does run - under
+`vitals-probe` today, and again if a surface returns.
+
 Read:
 
 - executable **name** (the last path component only)
@@ -45,7 +50,7 @@ immediately; only the derived name is retained.
 
 | Data | Where | How long |
 |---|---|---|
-| Process names, PIDs, group history | memory only | bounded window, discarded on quit |
+| Process names, PIDs, group history | memory only | bounded window, discarded on quit - not collected at all while the process surfaces are dormant |
 | Last-good metric and quota values | memory only | process lifetime |
 | Preferences (enabled providers, grouping, sort order) | `UserDefaults` | until changed |
 | Diagnostic messages | `os_log` | system-managed |
@@ -64,7 +69,7 @@ defaults read dev.josephchen.ComputerVitals
 
 Die temperature, fan speed, and thermal pressure are not collected.
 This is a decision, not a limitation: there is no thermal sampler, no thermal field in the data
-model, no thermal row in either window, no thermal setting, and no thermal test.
+model, no thermal row in any window, no thermal setting, and no thermal test.
 
 Nothing in the app calls `powermetrics`, `pmset -g therm`, `ProcessInfo.thermalState`, a
 third-party sensor tool, or the battery service's temperature key - which is read past
