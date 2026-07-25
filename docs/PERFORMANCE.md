@@ -1,0 +1,206 @@
+# Performance
+
+Every budget, the command that measures it, and the measured result.
+Nothing here is an estimate.
+
+## Machine
+
+| | |
+|---|---|
+| Model | Apple M4 Pro, 10 performance + 4 efficiency cores |
+| Memory | 24 GB |
+| macOS | 15.1 |
+| Toolchain | Xcode 16.0, Swift 6.0 |
+| Build | release (`swift build -c release`) |
+| Measured | 2026-07-24 |
+| Machine state | ordinary working load - browser, editors, a virtual machine, ~580 processes |
+
+Everything except wall-clock launch time is measured with the app's own native samplers via
+`vitals-probe`, so what is measured is what the product reports. Launch time is reported by the
+app about itself, from the kernel's record of its own start.
+
+Re-measure everything with:
+
+```bash
+./Scripts/measure-performance.sh
+```
+
+## Results
+
+| Budget | Target | Measured | |
+|---|---|---|---|
+| Launch to first paint | < 400 ms cold | **295 ms** cold, **201-208 ms** warm | pass |
+| Idle footprint, window open | < 60 MB | **40-58 MB**, typically ~50 MB | pass |
+| Idle CPU, window visible | < 1% of a core | **1.60-1.74%** of one core | **miss - see below** |
+| Idle CPU, nobody looking | zero | **0.00%** of one core | pass |
+| Native sampling cost | cheap enough to be free | **2.9 ms** mean for 581 processes | pass |
+| Sampling duty cycle | - | **0.144%** of a 2 s interval | pass |
+| Quota refresh | bounded, never blocking | **504-1250 ms**, 4 s hard timeout | pass |
+| Bundle size | small | **2.9 MB**, Apple frameworks only | pass |
+| False strong-suspicion labels, healthy machine | zero | **zero** over a 7-minute live run | pass |
+
+## Launch to first paint
+
+```bash
+open -F -W --env CV_LAUNCH_METRIC=1 --env CV_EXIT_AFTER_FIRST_PAINT=1 'dist/Computer Vitals.app'
+log show --last 60s --predicate 'subsystem == "dev.josephchen.ComputerVitals"' --style compact
+```
+
+```
+launch-to-first-paint: 295.1 ms     # first run of a freshly built binary
+launch-to-first-paint: 207.7 ms
+launch-to-first-paint: 201.2 ms
+```
+
+The interval is measured inside the process: the start instant comes from the kernel's record of
+when this process began and the end instant is the first frame, so nothing but the app is being
+timed. An external harness would have to spawn something on both sides of a measurement only a
+couple of hundred milliseconds long.
+
+The first run of a freshly built binary is always slowest - nothing is warm yet.
+
+## Idle cost
+
+```bash
+open -F 'dist/Computer Vitals.app'
+sleep 25                                   # settle, so this is steady state and not launch
+vitals-probe process-cost --pid <pid> --seconds 60
+```
+
+```
+footprint      40-58 MB   (typically ~50 MB)
+cpu            1.60% - 1.74% of one core over 30-60 s windows
+```
+
+### The CPU budget is missed, and why it is recorded rather than relaxed
+
+The plan's target was under 1% of a core averaged over a minute. The measured figure is around
+**1.7% of one core**, which is **0.12% of this 14-core machine**.
+
+That target came from a probe app that displayed nothing and sampled nothing. This app samples
+581 processes and redraws a live dashboard every two seconds. Profiling with `sample` splits the
+cost about evenly:
+
+- ~0.5% - the native sampling pass, including process enumeration, grouping, history recording,
+  and the suspicion evaluation
+- ~0.55% - SwiftUI re-rendering the window
+- the remainder - runtime and scheduling overhead
+
+Three real optimisations were made while chasing it, and each is worth keeping regardless:
+
+1. **The evaluator no longer formats throwaway strings.** It was building a human-readable
+   explanation for every signal that did not fire, for every group, on every tick - about 1,200
+   discarded strings per second. Explanations are now built only for the few groups whose reasons
+   are actually displayed.
+2. **Each group's history window is walked once per pass**, as a slice, instead of being filtered
+   into a fresh array three times.
+3. **The sorted process list is cached per sample** instead of re-sorting several hundred groups
+   on every layout pass, and the quota, system, and assessment modules are published separately
+   so a system tick no longer invalidates the quota column - which is the largest subtree on
+   screen and changes once every five minutes.
+
+Together these cut the test suite's runtime by more than half, which is independent confirmation
+they were real. They did not bring idle CPU under 1%, because the remaining cost is inherent to
+sampling every two seconds and drawing a live dashboard.
+
+Reaching 1% would mean lengthening the sampling interval, and the interval is not free to change:
+the suspicion model is defined as 150 samples over five minutes, so a longer interval changes what
+the model means. That is a product decision, not an optimisation, so the budget is recorded as
+missed rather than quietly reinterpreted.
+
+### Zero when nobody is looking
+
+```bash
+osascript -e 'tell application "System Events" to set visible of application process "Computer Vitals" to false'
+vitals-probe process-cost --pid <pid> --seconds 30
+```
+
+```
+cpu            0.00% of one core over 30.0 s
+```
+
+Sampling stops when the window is closed, minimised, fully occluded, or the app is hidden. It
+resumes when the window is genuinely visible again, and the cross-tick deltas are dropped on
+resume, because a rate measured across a gap of unknown length is not a rate.
+
+A window on another Space also correctly reads as unobserved and costs nothing - which looks like
+a stopped app when measuring from a full-screen terminal, and is the intended behaviour.
+
+## Native sampling cost
+
+```bash
+vitals-probe sample-cost --iterations 30
+```
+
+```
+processes      581
+min            2.345 ms
+median         2.779 ms
+max            4.852 ms
+mean           2.879 ms
+duty cycle     0.1440% of a 2 s sampling interval
+```
+
+This is the whole pass: process enumeration, per-process CPU and footprint, grouping, CPU and
+memory, load, swap, pressure, and network counters.
+
+For contrast, the shell-based approach this replaces - `top -l 2` - was measured at roughly
+1,270 ms in the planning work. Reading the OS directly is about three orders of magnitude cheaper
+and removes an entire category of text-parsing bugs.
+
+## Quota refresh cost
+
+```bash
+vitals-probe quota-cost --iterations 2
+```
+
+```
+run 1          1250 ms (success)
+run 2          504 ms (success)
+mean           877 ms
+```
+
+Deliberately few iterations: the provider rate-limits, and hammering it destroys the live reading
+the product exists to show. The call is bounded by a 4-second timeout, runs off the main thread,
+and never blocks the window - killing the tool mid-refresh leaves every system reading live.
+
+The background cadence is five minutes and manual refreshes are floored at 30 seconds, which is
+what keeps the app well clear of the rate limit.
+The floor is keyed on the provider scope being asked about - see
+[ARCHITECTURE.md](ARCHITECTURE.md#the-one-subprocess).
+
+## Suspicion model observation
+
+```bash
+vitals-probe watch --minutes 7
+```
+
+Runs the real engine against the real machine and reports every label it produces, with evidence.
+
+Two seven-minute runs, both under ordinary working load with a browser, editors, a virtual
+machine, and a container runtime active.
+
+| | Ticks | Complete window | Strong labels | Worth-checking labels | Groups tracked |
+|---|---|---|---|---|---|
+| Run 1, before the S4 magnitude floors | 200 | yes | **0** | 63 | 315 |
+| Run 2, with the floors in place | 200 | yes | **0** | **0** | 317 |
+
+Zero strong labels met the stated bar in both runs. But 63 soft labels in seven minutes of
+ordinary web browsing is noise, and noise teaches a user to ignore the surface - so run 1 was
+treated as a failure even though it passed the letter of the criterion.
+
+The cause was S4's rankings having no magnitude floor: "top 3 by footprint growth" was satisfied
+by the three least idle groups on a completely calm machine. Both rankings now require material
+activity before a position counts - at least 50% of one core, or at least 250 MB of growth across
+the window. Run 2 produced no labels of either kind.
+
+The deterministic false-positive corpus in `SuspicionFalsePositiveTests` is the actual acceptance
+gate; this live run is the check that the corpus resembles reality.
+
+## Notes on measuring this yourself
+
+- Let the app settle for 20+ seconds before measuring idle cost, or you are measuring launch.
+- A 2-second CPU average is dominated by whatever happened to land in the window. Use
+  `--seconds 30` or more.
+- The machine's own load affects these figures. The numbers above were taken under ordinary
+  working load rather than on an idle machine, because that is the condition the app runs in.
