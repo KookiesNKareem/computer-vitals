@@ -24,6 +24,9 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
 | `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, the closing sentence following whether a reading is behind it, and which figures the card may draw and mark |
 | `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says when it has no cards, sort orders, manual-refresh discipline, preference persistence |
+| `VitalsScenesTests` | the app declares only the dashboard window and Settings, no diagnostics scene, route, or Command-D, and no process panel on the dashboard - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
+| `DashboardLayoutTests` | the deterministic 60/40 split measured after insets and the gap, the two-column threshold, a stale wide measurement clamped rather than overflowing, and the type-scale and hit-target floors |
+| `WindowActivationTests` | only launch and reopen may bring a window forward; sampling and refresh touch no AppKit |
 
 ## How determinism is achieved
 
@@ -101,8 +104,8 @@ States worth reviewing as a set, because inconsistencies only show up in compari
 | Loading | the first second after launch - CPU and network read as absent, not zero |
 | Healthy dashboard | ordinary use |
 | Quota warning and critical | wait for a window to fall below 25% and 10% |
-| Quota tool missing | temporarily rename the tool on `PATH` |
-| Quota failing before any reading | point `PATH` at a stub that exits non-zero - the column names the failure, never "no providers are enabled" |
+| Quota tool missing | temporarily rename the installed tool - renaming it only on `PATH` is not enough, because discovery also searches the npm prefix and the bounded install directories |
+| Quota failing before any reading | replace the installed tool with a stub that exits non-zero - the column names the failure, never "no providers are enabled" |
 | Two-column split | at full width the quota column is exactly 60% and system 40% of the width left after the insets and the gap - `DashboardLayoutTests` asserts the arithmetic, this confirms it renders |
 | Responsive layout | inspect 1040 × 720, 700 × 760, and 440 pt wide; drag repeatedly through 721 → 719 pt and 461 → 459 pt, then wide → narrow → wide. The header and refresh control stay visible, 1040 pt remains two-column, narrower widths stack immediately, and no horizontal scroll appears. |
 | Increased contrast | `open -F --env CV_FORCE_HIGH_CONTRAST=1 'dist/Computer Vitals.app'` |
@@ -142,5 +145,5 @@ report. This is the concrete termination record for both displayed instances.
   and a word; with Differentiate Without Color on, the accent level earns a symbol too.
 - Contrast is asserted numerically for both contrast variants rather than eyeballed.
 - Every interactive control has a keyboard path, a visible focus ring, and a hit target of at
-  least 24 pt.
+  least 30 pt, asserted by `DashboardLayoutTests`.
 - Gauge animation is disabled entirely under Reduce Motion.

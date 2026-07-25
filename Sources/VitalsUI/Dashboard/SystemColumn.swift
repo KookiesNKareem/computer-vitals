@@ -18,7 +18,8 @@ struct SystemColumn: View {
             if let metrics = module.value {
                 VStack(spacing: VitalsTheme.Spacing.element) {
                     // Disk earns a row on the daily window only when free space is genuinely
-                    // low. It is otherwise a weekly concern and lives in diagnostics.
+                    // low. It is otherwise a weekly concern, shown in full only by the
+                    // dormant diagnostics view.
                     if let criticalDisk {
                         DiskAlertRow(disk: criticalDisk)
                     }

@@ -43,8 +43,10 @@ open 'dist/Computer Vitals.app'
 Requires macOS 14+ and Xcode 16+. There is nothing else to install: the app links only Apple
 frameworks and has zero third-party runtime dependencies.
 
-The quota column needs the `quota-axi` tool on `PATH`. Without it, the column shows a one-line
-hint and every system reading keeps working.
+The quota column needs the `quota-axi` tool installed. It is found at its usual install
+locations - an npm prefix under your home directory, Homebrew, `/usr/local/bin` - as well as on
+`PATH`, so it works the same launched from Finder as from a shell. Without the tool, the column
+shows a one-line hint and every system reading keeps working.
 
 ## Documentation
 

@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// One place decides how every button in the product is sized, shaped, spaced, focused,
 /// hovered, pressed, and disabled, so an equivalent action looks and behaves the same on
-/// the daily window, in diagnostics, in Settings, and in first-run.
+/// the daily window, in Settings, in first-run, and in the dormant diagnostics view.
 ///
 /// Native behaviour is preserved deliberately. Segmented pickers, checkboxes, and the
 /// window chrome stay as macOS draws them - they carry keyboard and VoiceOver behaviour

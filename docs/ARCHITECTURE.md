@@ -117,8 +117,10 @@ current app does not surface that count anywhere.
 The scoped quota query is the only process this app spawns.
 
 - Launched with an argument array, never a shell string, so no interpolation path exists.
-- Absolute path resolved once at launch and pinned. Symlinks are left unresolved so a
-  package-manager update does not invalidate the pin.
+- Absolute path resolved once at launch and pinned: the user-level npm prefix first, then
+  `~/.local/bin`, the bounded Homebrew and system directories, and only then `PATH`, because a
+  Finder launch inherits a system-only `PATH` and would otherwise not find the tool at all.
+  Symlinks are left unresolved so a package-manager update does not invalidate the pin.
 - `--full` is never passed: it returns account identity the product does not need.
   `--allow-keychain-prompt` is never passed, so no system password dialog can appear.
 - Minimal environment, stdin closed, both pipes drained concurrently with a hard byte
@@ -173,6 +175,13 @@ someone remembered.
 `Severity` is the single source of truth for how a reading is presented, so the same state
 cannot appear with two different meanings in two different views.
 Thresholds and the state-to-style mapping are both pinned by tests.
+
+The two-column split is deterministic rather than flexible: above
+`Layout.twoColumnMinimumWidth` the quota column takes exactly
+`Layout.quotaColumnFraction` of the width left after the window insets and the gap between the
+columns, and system health takes the rest. Below that width the dashboard stacks into one
+column, and below `Layout.compactWidth` the system readings collapse to a compact strip.
+`DashboardLayoutTests` pins the arithmetic.
 
 ## App Sandbox is deliberately not enabled
 
