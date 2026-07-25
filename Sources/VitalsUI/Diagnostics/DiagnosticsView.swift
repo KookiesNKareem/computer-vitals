@@ -10,6 +10,8 @@ import VitalsCore
 public struct DiagnosticsView: View {
     @Bindable var model: VitalsViewModel
 
+    @Environment(\.vitalsPalette) private var palette
+
     public init(model: VitalsViewModel) {
         self.model = model
     }
@@ -20,71 +22,86 @@ public struct DiagnosticsView: View {
             let isCompact = geometry.size.width < VitalsTheme.Layout.compactWidth
 
             VStack(spacing: 0) {
-                header
-                Divider().overlay(VitalsTheme.hairline)
+                header(isCompact: isCompact)
+                Rectangle().fill(palette.hairline).frame(height: palette.hairlineWidth)
                 ScrollView {
                     Group {
                         if isNarrow {
-                            VStack(spacing: VitalsTheme.Layout.gutter) {
+                            VStack(spacing: VitalsTheme.Spacing.panel) {
                                 suspicionPanel
                                 processPanel(isCompact: isCompact)
                                 machineContextPanel
                                 boundariesPanel
+                                Spacer(minLength: 0)
                             }
                         } else {
-                            HStack(alignment: .top, spacing: VitalsTheme.Layout.gutter) {
-                                VStack(spacing: VitalsTheme.Layout.gutter) {
+                            HStack(alignment: .top, spacing: VitalsTheme.Spacing.panel) {
+                                // Trailing spacers so unequal column heights leave slack between
+                                // panels rather than stretching the rows inside them.
+                                VStack(spacing: VitalsTheme.Spacing.panel) {
                                     suspicionPanel
                                     processPanel(isCompact: isCompact)
+                                    Spacer(minLength: 0)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .top)
-                                VStack(spacing: VitalsTheme.Layout.gutter) {
+                                VStack(spacing: VitalsTheme.Spacing.panel) {
                                     machineContextPanel
                                     boundariesPanel
+                                    Spacer(minLength: 0)
                                 }
-                                .frame(maxWidth: 340, alignment: .top)
+                                .frame(width: 330, alignment: .top)
                             }
                         }
                     }
-                    .padding(VitalsTheme.Layout.gutter)
+                    .padding(VitalsTheme.Spacing.panel)
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .background(VitalsTheme.background)
+        .background(palette.background)
         .frame(
             minWidth: VitalsTheme.Layout.windowMinimumWidth,
             minHeight: VitalsTheme.Layout.windowMinimumHeight
         )
-        .onAppear { model.startObserving() }
+        .reportsWindowVisibility(id: VitalsWindow.diagnostics.rawValue, to: model)
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
+    private func header(isCompact: Bool) -> some View {
+        HStack(spacing: VitalsTheme.Spacing.row) {
             VitalsMark()
-            Text("Diagnostics")
-                .font(VitalsTheme.text(13, weight: .semibold))
-                .foregroundStyle(VitalsTheme.ink)
-            Spacer(minLength: 8)
+            if !isCompact {
+                Text("Diagnostics")
+                    .font(VitalsTheme.text(13, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                    .tracking(0.3)
+            }
+            Spacer(minLength: VitalsTheme.Spacing.row)
             Toggle("Group helpers", isOn: $model.preferences.rollUpHelpers)
                 .toggleStyle(.checkbox)
                 .font(VitalsTheme.text(11))
-                .foregroundStyle(VitalsTheme.ink3)
+                .foregroundStyle(palette.ink3)
+                .frame(minHeight: ControlMetrics.minimumHitHeight)
                 .help("Roll up helper processes so a suite's real total is visible")
-            FreshnessReadout(freshness: model.freshness, isCompact: false)
+            FreshnessReadout(freshness: model.freshness, isCompact: isCompact)
+            RefreshButton(model: model)
         }
-        .padding(.horizontal, VitalsTheme.Layout.gutter)
-        .padding(.vertical, 9)
+        .padding(.horizontal, VitalsTheme.Spacing.panel)
+        .padding(.vertical, VitalsTheme.Spacing.row)
+        .background(palette.background)
     }
 
     private func processPanel(isCompact: Bool) -> some View {
         ProcessPanel(
-            survey: model.systemMetrics?.processes,
+            groups: model.processGroups(limit: 14),
+            hasSurvey: model.systemMetrics != nil,
             report: model.suspicionReport,
-            headline: nil,  // The full evidence lives in the suspicion panel above.
+            // The full evidence lives in the assessment panel above, so the banner is not
+            // repeated here.
+            headline: nil,
             sortOrder: $model.preferences.processSortOrder,
-            rowLimit: 14,
             isCompact: isCompact,
             coreCount: model.systemMetrics?.topology.logicalCores ?? 0,
+            isDetailed: true,
             onOpenDiagnostics: nil
         )
     }
@@ -97,10 +114,7 @@ public struct DiagnosticsView: View {
     }
 
     private var machineContextPanel: some View {
-        MachineContextPanel(
-            metrics: model.systemMetrics,
-            report: model.suspicionReport
-        )
+        MachineContextPanel(metrics: model.systemMetrics, report: model.suspicionReport)
     }
 
     private var boundariesPanel: some View {
@@ -113,16 +127,19 @@ struct SuspicionPanel: View {
     let report: SuspicionReport
     let groups: [ProcessGroup]
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
         Panel(
             title: "Assessment",
             accessory: AnyView(
                 Text(report.window.description)
                     .font(VitalsTheme.label(9))
-                    .foregroundStyle(VitalsTheme.ink4)
+                    .foregroundStyle(palette.ink4)
+                    .monospacedDigit()
             )
         ) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
                 if labelled.isEmpty {
                     nothingFlagged
                 } else {
@@ -130,9 +147,9 @@ struct SuspicionPanel: View {
                         SuspicionBanner(name: entry.name, suspicion: entry.suspicion)
                     }
                 }
-                // The counterexample. A model that cannot clear a large healthy process has
-                // not earned the right to accuse a small unhealthy one, so the clearances are
-                // shown with their reasons rather than left implicit.
+                // The counterexample. A model that cannot clear a large healthy process has not
+                // earned the right to accuse a small unhealthy one, so clearances are shown with
+                // their reasons rather than left implicit.
                 ForEach(report.cleared) { cleared in
                     ClearedGroupView(cleared: cleared)
                 }
@@ -141,8 +158,8 @@ struct SuspicionPanel: View {
                         + "window. Size alone is never a signal, and Computer Vitals never stops, "
                         + "slows, or changes any process."
                 )
-                .font(VitalsTheme.text(10))
-                .foregroundStyle(VitalsTheme.ink4)
+                .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+                .foregroundStyle(palette.ink4)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -152,27 +169,26 @@ struct SuspicionPanel: View {
         report.verdicts
             .filter { $0.value.hasLabel }
             .map { groupID, suspicion in
-                let name = groups.first { $0.groupID == groupID }?.titleWithCount ?? groupID
-                return (groupID, name, suspicion)
+                (groupID, groups.first { $0.groupID == groupID }?.titleWithCount ?? groupID, suspicion)
             }
-            // Strong first, then alphabetical so the order is stable between ticks.
+            // Strong first, then alphabetical, so the order is stable between ticks.
             .sorted { ($0.suspicion.isStrong ? 0 : 1, $0.name) < ($1.suspicion.isStrong ? 0 : 1, $1.name) }
     }
 
     private var nothingFlagged: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+            HStack(spacing: ControlMetrics.iconLabelGap) {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(VitalsTheme.ok)
+                    .foregroundStyle(palette.positive)
                     .accessibilityHidden(true)
                 Text("Nothing flagged")
                     .font(VitalsTheme.text(13, weight: .semibold))
-                    .foregroundStyle(VitalsTheme.ok)
+                    .foregroundStyle(palette.positive)
             }
             Text(explanation)
                 .font(VitalsTheme.text(11))
-                .foregroundStyle(VitalsTheme.ink2)
+                .foregroundStyle(palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -180,7 +196,7 @@ struct SuspicionPanel: View {
 
     private var explanation: String {
         if !report.window.isComplete {
-            return "Still building a complete observation window. Assessments are suppressed until "
+            return "Still building a complete observation window. Assessments stay suppressed until "
                 + "one full window has been observed without a sampling gap - hiding the window "
                 + "stops the timers, which legitimately leaves holes."
         }
@@ -198,38 +214,31 @@ struct SuspicionPanel: View {
 struct ClearedGroupView: View {
     let cleared: ClearedGroup
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+            HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
                 MicroLabel(text: "Considered, not flagged")
                 Text(cleared.displayName)
-                    .font(VitalsTheme.text(12, weight: .semibold))
-                    .foregroundStyle(VitalsTheme.ink)
-                Spacer(minLength: 4)
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: VitalsTheme.Spacing.tight)
                 Text(cleared.footprint.formatted())
                     .font(VitalsTheme.number(11))
-                    .foregroundStyle(VitalsTheme.ink3)
+                    .foregroundStyle(palette.ink3)
                     .monospacedDigit()
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 ForEach(cleared.misses) { miss in
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(miss.signal.code)
-                            .font(VitalsTheme.label(9))
-                            .foregroundStyle(VitalsTheme.ink3)
-                        Text(miss.detail)
-                            .font(VitalsTheme.text(11))
-                            .foregroundStyle(VitalsTheme.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    SignalLine(code: miss.signal.code, detail: miss.detail, emphasised: false)
                 }
             }
         }
-        .padding(10)
+        .padding(VitalsTheme.Spacing.row + 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            VitalsTheme.panelRaised, in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.panelCorner - 3)
-        )
+        .background(palette.panelRaised, in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.insetCorner))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(cleared.displayName) considered and not flagged")
     }
@@ -240,14 +249,16 @@ struct MachineContextPanel: View {
     let metrics: SystemMetrics?
     let report: SuspicionReport
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
         Panel(title: "Machine context") {
             if let metrics {
-                VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
                     contextRow(
                         "Memory pressure",
                         value: metrics.memory.pressure.label,
-                        color: metrics.memory.pressure > .nominal ? VitalsTheme.warn : VitalsTheme.ok,
+                        severity: Severity.memory(pressure: metrics.memory.pressure),
                         detail: [
                             "\(Int(metrics.memory.availableFraction * 100))% available",
                             "swap \(metrics.memory.swapUsed.formatted()) of \(metrics.memory.swapTotal.formatted())",
@@ -256,16 +267,16 @@ struct MachineContextPanel: View {
                     contextRow(
                         "Machine health",
                         value: report.machineDegraded ? "Degraded" : "Nominal",
-                        color: report.machineDegraded ? VitalsTheme.warn : VitalsTheme.ok,
+                        severity: report.machineDegraded ? .warning : .calm,
                         detail: healthDetail
                     )
                     if let disk = metrics.disk {
-                        // Disk lives here rather than on the daily window: it is a weekly
-                        // concern, moving by gigabytes per day rather than per second.
+                        // Disk lives here rather than on the daily window: it is a weekly concern,
+                        // moving by gigabytes per day rather than per second.
                         contextRow(
                             "Disk · \(disk.volumeName)",
-                            value: "\(Int(disk.usedFraction * 100))%",
-                            color: disk.isCritical ? VitalsTheme.critical : VitalsTheme.brand,
+                            value: "\(Int(disk.usedFraction * 100))% used",
+                            severity: Severity.disk(disk),
                             detail: [
                                 "\(disk.used.formatted()) of \(disk.total.formatted())",
                                 "\(disk.available.formatted()) free",
@@ -288,60 +299,70 @@ struct MachineContextPanel: View {
         return lines
     }
 
-    private func contextRow(_ label: String, value: String, color: Color, detail: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
+    private func contextRow(
+        _ label: String,
+        value: String,
+        severity: Severity,
+        detail: [String]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+            HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.tight) {
                 MicroLabel(text: label)
-                Spacer(minLength: 8)
+                Spacer(minLength: VitalsTheme.Spacing.tight)
+                if severity >= .warning, let word = severity.word {
+                    SeverityBadge(severity: severity, text: word)
+                }
                 Text(value)
-                    .font(VitalsTheme.number(13, weight: .semibold))
-                    .foregroundStyle(color)
+                    .font(VitalsTheme.number(VitalsTheme.FontSize.rowValue, weight: .semibold))
+                    .foregroundStyle(
+                        severity == .calm ? palette.ink : severity.style(palette: palette).tint
+                    )
+                    .monospacedDigit()
             }
             ForEach(detail, id: \.self) { line in
                 Text(line)
-                    .font(VitalsTheme.text(10))
-                    .foregroundStyle(VitalsTheme.ink4)
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+                    .foregroundStyle(palette.ink4)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(([value] + detail).joined(separator: ", "))
+        .accessibilityValue(([value] + detail + [severity.word].compactMap { $0 }).joined(separator: ", "))
     }
 }
 
 /// What this app deliberately does not read, stated once where it belongs.
 ///
-/// The plan's rule for a metric that needs privilege is that it is simply absent from the
-/// daily window and explained once in diagnostics. This is that explanation.
+/// The rule for a metric that needs privilege is that it is simply absent from the daily
+/// window and explained once in diagnostics. This is that explanation.
 struct BoundariesPanel: View {
     let survey: ProcessSurvey?
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
         Panel(title: "What is not measured") {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.row) {
                 if let survey, survey.unreadableProcessCount > 0 {
-                    Text(
+                    paragraph(
                         "\(survey.readableProcessCount) of \(survey.totalProcessCount) processes are "
                             + "readable. The other \(survey.unreadableProcessCount) belong to other "
                             + "users - system daemons and the window server - and macOS requires "
                             + "elevated privileges to read their CPU and memory."
                     )
-                    .font(VitalsTheme.text(11))
-                    .foregroundStyle(VitalsTheme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Text(
+                    paragraph(
                         "Computer Vitals will not install a privileged helper or ask for an admin "
-                            + "password, so those processes are absent from the list above rather "
-                            + "than estimated. The CPU and memory readings for the machine as a whole "
-                            + "need no privilege and do include them, which is why the list does not "
-                            + "add up to the totals."
+                            + "password, so those processes are absent from the list rather than "
+                            + "estimated. The readings for the machine as a whole need no privilege "
+                            + "and do include them, which is why the list does not add up to the "
+                            + "totals."
                     )
-                    .font(VitalsTheme.text(11))
-                    .foregroundStyle(VitalsTheme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Rectangle().fill(palette.hairline).frame(height: palette.hairlineWidth)
                 }
-                Divider().overlay(VitalsTheme.hairline)
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
                     boundary("No temperature, fan speed, or thermal reading is collected anywhere.")
                     boundary("No command lines, document names, window titles, or URLs are read.")
                     boundary("Nothing is written to disk, sent anywhere, or kept after quitting.")
@@ -351,15 +372,22 @@ struct BoundariesPanel: View {
         }
     }
 
+    private func paragraph(_ text: String) -> some View {
+        Text(text)
+            .font(VitalsTheme.text(11))
+            .foregroundStyle(palette.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func boundary(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("·")
-                .font(VitalsTheme.text(11))
-                .foregroundStyle(VitalsTheme.ink4)
+        HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
+            Image(systemName: "minus")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(palette.ink4)
                 .accessibilityHidden(true)
             Text(text)
                 .font(VitalsTheme.text(11))
-                .foregroundStyle(VitalsTheme.ink3)
+                .foregroundStyle(palette.ink3)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

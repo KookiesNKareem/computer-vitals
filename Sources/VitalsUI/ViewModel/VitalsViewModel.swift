@@ -16,8 +16,23 @@ public final class VitalsViewModel {
     private let cadence: SamplingCadence
     private let clock: VitalsClock
 
-    /// The whole product state. Views read only this.
-    public private(set) var vitals = Vitals()
+    // The three modules are published separately rather than as one `Vitals` value.
+    //
+    // Observation tracks dependencies per property, so a single combined property meant every
+    // system tick invalidated every view - including the quota column, which is the largest and
+    // most expensive subtree on screen and changes only once every five minutes. Splitting them
+    // is the difference between re-rendering the whole window twice a second and re-rendering
+    // the part that actually changed.
+    public private(set) var quotaModule: Module<QuotaSnapshot> = .loading
+    public private(set) var systemModule: Module<SystemMetrics> = .loading
+    public private(set) var suspicionReport = SuspicionReport.empty
+
+    /// The combined snapshot. Convenient for tests and for reasoning about the product as a
+    /// whole; deliberately not read from a view body, because doing so would reintroduce the
+    /// coupling this split exists to remove.
+    public var vitals: Vitals {
+        Vitals(quota: quotaModule, system: systemModule, suspicion: suspicionReport)
+    }
     public private(set) var freshness = Freshness(
         systemAge: nil, quotaAge: nil, systemStale: false, quotaStale: false
     )
@@ -38,6 +53,18 @@ public final class VitalsViewModel {
     public var isShowingSetup: Bool { !preferences.hasCompletedSetup }
 
     private var samplingTask: Task<Void, Never>?
+    /// Windows currently visible, by identifier.
+    ///
+    /// Sampling runs while any window is visible. A single flag would mean closing the
+    /// diagnostics window stopped sampling for the dashboard still open behind it.
+    @ObservationIgnored
+    private var visibleWindows: Set<String> = []
+    /// Bumped on every published sample, so derived caches know when they are stale.
+    private var sampleGeneration = 0
+    /// Not observed: it is a cache of a derived value, and publishing it would invalidate the
+    /// very views it exists to make cheaper.
+    @ObservationIgnored
+    private var sortedGroupCache: (generation: Int, order: ProcessSortOrder, groups: [ProcessGroup])?
 
     public init(
         engine: VitalsEngine? = nil,
@@ -59,7 +86,28 @@ public final class VitalsViewModel {
 
     // MARK: - Lifecycle
 
-    /// Starts sampling. Called when the window becomes visible.
+    /// Reports whether one window is being looked at.
+    ///
+    /// "Looked at" covers closed, minimised, fully occluded, and app-hidden - see
+    /// `WindowVisibilityReporter`. An unobserved window genuinely costs nothing, which is only
+    /// true if occlusion counts, not just closing.
+    public func setWindowVisible(_ windowID: String, _ isVisible: Bool) {
+        let wasObserving = !visibleWindows.isEmpty
+        if isVisible {
+            visibleWindows.insert(windowID)
+        } else {
+            visibleWindows.remove(windowID)
+        }
+        let shouldObserve = !visibleWindows.isEmpty
+        guard shouldObserve != wasObserving else { return }
+        if shouldObserve {
+            startObserving()
+        } else {
+            stopObserving()
+        }
+    }
+
+    /// Starts sampling. Called when a window becomes visible.
     public func startObserving() {
         guard samplingTask == nil else { return }
         Task { await engine.setObserving(true) }
@@ -89,9 +137,12 @@ public final class VitalsViewModel {
     // MARK: - Sampling
 
     private func tick() async {
-        vitals = await engine.sampleSystem()
+        let sampled = await engine.sampleSystem()
+        systemModule = sampled.system
+        suspicionReport = sampled.suspicion
+        sampleGeneration += 1
         if await engine.isQuotaDueForBackgroundRefresh() {
-            vitals = await engine.refreshQuota(trigger: .background)
+            quotaModule = await engine.refreshQuota(trigger: .background).quota
         }
         await refreshDerivedState()
     }
@@ -101,7 +152,11 @@ public final class VitalsViewModel {
     public func refresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
-        vitals = await engine.refreshAll()
+        let refreshed = await engine.refreshAll()
+        systemModule = refreshed.system
+        suspicionReport = refreshed.suspicion
+        quotaModule = refreshed.quota
+        sampleGeneration += 1
         await refreshDerivedState()
         isRefreshing = false
     }
@@ -137,22 +192,37 @@ public final class VitalsViewModel {
     /// Providers to render, in a stable order. Only enabled providers appear, so a
     /// disabled one is absent from the window as well as from the query.
     public var providerCards: [ProviderQuota] {
-        guard let snapshot = vitals.quota.value else { return [] }
+        guard let snapshot = quotaModule.value else { return [] }
         return preferences.providersToQuery.compactMap(snapshot.provider)
     }
 
     /// Process groups in the current sort order.
+    ///
+    /// Cached per sample, because a SwiftUI body can be evaluated several times per frame and
+    /// this sorts every group on the machine - several hundred of them. Sorting once per tick
+    /// instead of once per layout pass was a measurable share of idle CPU.
     public func processGroups(limit: Int? = nil) -> [ProcessGroup] {
-        guard let survey = vitals.system.value?.processes else { return [] }
-        let sorted = survey.sorted(by: preferences.processSortOrder)
+        let sorted = sortedGroups()
         guard let limit else { return sorted }
         return Array(sorted.prefix(limit))
     }
 
+    private func sortedGroups() -> [ProcessGroup] {
+        guard let survey = systemModule.value?.processes else { return [] }
+        if let cache = sortedGroupCache,
+           cache.generation == sampleGeneration,
+           cache.order == preferences.processSortOrder {
+            return cache.groups
+        }
+        let sorted = survey.sorted(by: preferences.processSortOrder)
+        sortedGroupCache = (sampleGeneration, preferences.processSortOrder, sorted)
+        return sorted
+    }
+
     /// The single verdict the daily window shows, resolved to a display name.
     public var headlineSuspicion: (name: String, suspicion: Suspicion)? {
-        guard let headline = vitals.suspicion.headline,
-              let group = vitals.system.value?.processes.groups.first(where: { $0.groupID == headline.groupID })
+        guard let headline = suspicionReport.headline,
+              let group = systemModule.value?.processes.groups.first(where: { $0.groupID == headline.groupID })
         else { return nil }
         return (group.titleWithCount, headline.suspicion)
     }
@@ -160,11 +230,10 @@ public final class VitalsViewModel {
     /// The disk alert row, which the daily window only earns when free space is genuinely
     /// low.
     public var criticalDisk: DiskCapacity? {
-        guard let disk = vitals.system.value?.disk, disk.isCritical else { return nil }
+        guard let disk = systemModule.value?.disk, disk.isCritical else { return nil }
         return disk
     }
 
-    public var systemMetrics: SystemMetrics? { vitals.system.value }
-    public var suspicionReport: SuspicionReport { vitals.suspicion }
+    public var systemMetrics: SystemMetrics? { systemModule.value }
     public var now: Date { clock.now }
 }

@@ -3,12 +3,13 @@ import VitalsCore
 
 /// The daily window.
 ///
-/// Answers one question - can I keep working right now, and on what? - then gets out of
-/// the way. Two columns at full width, one column when narrow, and a compact strip when
+/// Answers one question - can I keep working right now, and on what? - then gets out of the
+/// way. Two columns at full width, one column when narrow, and a compact strip when
 /// narrower still.
 public struct DashboardView: View {
     @Bindable var model: VitalsViewModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.vitalsPalette) private var palette
 
     public init(model: VitalsViewModel) {
         self.model = model
@@ -21,66 +22,80 @@ public struct DashboardView: View {
 
             VStack(spacing: 0) {
                 DashboardHeader(model: model, isCompact: isCompact)
-                Divider().overlay(VitalsTheme.hairline)
+                Rectangle().fill(palette.hairline).frame(height: palette.hairlineWidth)
                 ScrollView {
-                    if model.isShowingSetup {
-                        FirstRunView(model: model, isCompact: isCompact)
-                            .padding(VitalsTheme.Layout.gutter)
-                    } else {
-                        content(isTwoColumn: isTwoColumn, isCompact: isCompact)
-                            .padding(VitalsTheme.Layout.gutter)
+                    Group {
+                        if model.isShowingSetup {
+                            FirstRunView(model: model, isCompact: isCompact)
+                        } else {
+                            content(isTwoColumn: isTwoColumn, isCompact: isCompact)
+                        }
                     }
+                    .padding(VitalsTheme.Spacing.panel)
                 }
+                // Horizontal scrolling is never correct here: the layout reflows instead.
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .background(VitalsTheme.background)
+        .background(palette.background)
         .frame(
             minWidth: VitalsTheme.Layout.windowMinimumWidth,
             minHeight: VitalsTheme.Layout.windowMinimumHeight
         )
-        // Sampling follows visibility, so an unobserved window costs nothing.
-        .onAppear { model.startObserving() }
-        .onDisappear { model.stopObserving() }
+        .onAppear { LaunchMetric.reportFirstPaint() }
+        // Sampling follows real visibility - closed, minimised, occluded, or app-hidden all
+        // stop it - so an unobserved window genuinely costs nothing.
+        .reportsWindowVisibility(id: VitalsWindow.dashboard.rawValue, to: model)
     }
 
     @ViewBuilder
     private func content(isTwoColumn: Bool, isCompact: Bool) -> some View {
         let quota = QuotaColumn(
-            module: model.vitals.quota,
+            module: model.quotaModule,
             providers: model.providerCards,
             now: model.now,
             isCompact: isCompact
         )
         let system = SystemColumn(
-            module: model.vitals.system,
+            module: model.systemModule,
             isCompact: isCompact,
             criticalDisk: model.criticalDisk
         )
         let processes = ProcessPanel(
-            survey: model.systemMetrics?.processes,
+            groups: model.processGroups(limit: isCompact ? 4 : 5),
+            hasSurvey: model.systemMetrics != nil,
             report: model.suspicionReport,
             headline: model.headlineSuspicion,
             sortOrder: $model.preferences.processSortOrder,
-            rowLimit: isCompact ? 4 : 6,
             isCompact: isCompact,
             coreCount: model.systemMetrics?.topology.logicalCores ?? 0,
             onOpenDiagnostics: { openWindow(id: VitalsWindow.diagnostics.rawValue) }
         )
 
         if isTwoColumn {
-            HStack(alignment: .top, spacing: VitalsTheme.Layout.gutter) {
-                quota.frame(maxWidth: .infinity, alignment: .top)
-                VStack(spacing: VitalsTheme.Layout.gutter) {
+            HStack(alignment: .top, spacing: VitalsTheme.Spacing.panel) {
+                // The trailing spacers matter. The two columns are rarely the same height, and
+                // without somewhere for the slack to go SwiftUI distributes it *inside* the
+                // shorter column's panels - which silently stretched the process rows apart and
+                // pushed the last system row out of view.
+                VStack(spacing: VitalsTheme.Spacing.panel) {
+                    quota
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+                VStack(spacing: VitalsTheme.Spacing.panel) {
                     system
                     processes
+                    Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
             }
         } else {
-            VStack(spacing: VitalsTheme.Layout.gutter) {
+            VStack(spacing: VitalsTheme.Spacing.panel) {
                 quota
                 system
                 processes
+                Spacer(minLength: 0)
             }
         }
     }
@@ -90,51 +105,53 @@ public struct DashboardView: View {
 struct DashboardHeader: View {
     @Bindable var model: VitalsViewModel
     let isCompact: Bool
+
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: VitalsTheme.Spacing.row) {
             VitalsMark()
             if !isCompact {
                 Text("Computer Vitals")
                     .font(VitalsTheme.text(13, weight: .semibold))
-                    .foregroundStyle(VitalsTheme.ink)
+                    .foregroundStyle(palette.ink)
                     .tracking(0.3)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: VitalsTheme.Spacing.row)
             FreshnessReadout(freshness: model.freshness, isCompact: isCompact)
             RefreshButton(model: model)
-            if !isCompact {
-                Button {
-                    openWindow(id: VitalsWindow.diagnostics.rawValue)
-                } label: {
-                    Image(systemName: "list.bullet.rectangle")
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(VitalsTheme.ink3)
-                .help("Open diagnostics")
-                .accessibilityLabel("Open diagnostics")
-                .keyboardShortcut("d", modifiers: .command)
+            Button {
+                openWindow(id: VitalsWindow.diagnostics.rawValue)
+            } label: {
+                ControlLabel(title: "Diagnostics", systemImage: "list.bullet.rectangle", showsTitle: false)
             }
+            .vitalsButton(.icon)
+            .help("Open diagnostics")
+            .keyboardShortcut("d", modifiers: .command)
         }
-        .padding(.horizontal, VitalsTheme.Layout.gutter)
-        .padding(.vertical, 9)
-        .background(VitalsTheme.background)
+        .padding(.horizontal, VitalsTheme.Spacing.panel)
+        .padding(.vertical, VitalsTheme.Spacing.row)
+        .background(palette.background)
     }
 }
 
 /// Freshness, stated exactly once for the whole dashboard.
 ///
-/// Replaces per-card timestamps. It turns amber and names the age when anything on
-/// screen is not current, which is how a retained value is prevented from reading as
-/// live.
+/// Replaces per-card timestamps. It turns amber and names the age when anything on screen
+/// is not current, which is how a retained value is prevented from reading as live.
 struct FreshnessReadout: View {
     let freshness: Freshness
     let isCompact: Bool
 
+    @Environment(\.vitalsPalette) private var palette
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
     var body: some View {
-        HStack(spacing: 5) {
-            if freshness.isDegraded {
+        let severity = Severity.freshness(freshness)
+        let style = severity.style(palette: palette, differentiateWithoutColor: differentiateWithoutColor)
+        HStack(spacing: ControlMetrics.iconLabelGap) {
+            if style.showsSymbol {
                 Image(systemName: "clock.badge.exclamationmark")
                     .font(.system(size: 9, weight: .bold))
                     .accessibilityHidden(true)
@@ -144,7 +161,7 @@ struct FreshnessReadout: View {
                 .tracking(0.6)
                 .monospacedDigit()
         }
-        .foregroundStyle(freshness.isDegraded ? VitalsTheme.warn : VitalsTheme.ink3)
+        .foregroundStyle(severity == .calm ? palette.ink3 : style.tint)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Data freshness")
         .accessibilityValue(freshness.accessibilitySummary)
@@ -164,9 +181,9 @@ struct RefreshButton: View {
         Button {
             Task { await model.refresh() }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: ControlMetrics.iconLabelGap) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: ControlMetrics.iconSize, weight: .semibold))
                 if !model.manualRefreshAvailable, model.manualRefreshCountdown > 0 {
                     Text("\(model.manualRefreshCountdown)s")
                         .font(VitalsTheme.number(10))
@@ -174,8 +191,7 @@ struct RefreshButton: View {
                 }
             }
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(isEnabled ? VitalsTheme.ink3 : VitalsTheme.ink4)
+        .vitalsButton(.quiet)
         .disabled(!isEnabled)
         .help(helpText)
         .accessibilityLabel("Refresh")
@@ -188,18 +204,21 @@ struct RefreshButton: View {
     private var helpText: String {
         if model.isRefreshing { return "Refreshing…" }
         if !model.manualRefreshAvailable {
-            return "Available again in \(model.manualRefreshCountdown) seconds. "
-                + "Refreshing too often makes the provider rate limit, which loses the live reading."
+            return "Available again in \(model.manualRefreshCountdown) seconds. Refreshing too "
+                + "often makes the provider rate limit, which loses the live reading."
         }
         return "Refresh now"
     }
 }
 
-/// The wordmark glyph: an original mark, a pulse trace inside a rounded square.
+/// The wordmark glyph: an original mark, the same pulse trace as the application icon.
 struct VitalsMark: View {
     var size: CGFloat = 16
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
+        let accent = palette.accent
         Canvas { context, canvasSize in
             var path = Path()
             let midY = canvasSize.height / 2
@@ -212,7 +231,7 @@ struct VitalsMark: View {
             path.addLine(to: CGPoint(x: canvasSize.width, y: midY))
             context.stroke(
                 path,
-                with: .color(VitalsTheme.brand),
+                with: .color(accent),
                 style: StrokeStyle(lineWidth: max(1.4, canvasSize.height * 0.11), lineJoin: .round)
             )
         }

@@ -209,6 +209,52 @@ final class VitalsViewModelTests: XCTestCase {
         XCTAssertEqual(store.load().processSortOrder, .memory)
     }
 
+    // MARK: - Sampling follows visibility
+
+    /// A glance surface nobody is looking at should cost nothing.
+    func testSamplingStopsWhenTheLastWindowBecomesInvisible() {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        XCTAssertFalse(model.isObserving)
+
+        model.setWindowVisible("dashboard", true)
+        XCTAssertTrue(model.isObserving)
+
+        model.setWindowVisible("dashboard", false)
+        XCTAssertFalse(model.isObserving, "an occluded, minimised, or closed window must stop sampling")
+    }
+
+    /// Closing diagnostics must not stop sampling for the dashboard still open behind it, which
+    /// is why visibility is reference-counted per window rather than a single flag.
+    func testSamplingContinuesWhileAnyWindowRemainsVisible() {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+
+        model.setWindowVisible("dashboard", true)
+        model.setWindowVisible("diagnostics", true)
+        XCTAssertTrue(model.isObserving)
+
+        model.setWindowVisible("diagnostics", false)
+        XCTAssertTrue(model.isObserving, "the dashboard is still on screen")
+
+        model.setWindowVisible("dashboard", false)
+        XCTAssertFalse(model.isObserving)
+    }
+
+    func testRepeatedVisibilityReportsAreIdempotent() {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        model.setWindowVisible("dashboard", true)
+        model.setWindowVisible("dashboard", true)
+        XCTAssertTrue(model.isObserving)
+
+        model.setWindowVisible("dashboard", false)
+        model.setWindowVisible("dashboard", false)
+        XCTAssertFalse(model.isObserving)
+
+        // And it can come back.
+        model.setWindowVisible("dashboard", true)
+        XCTAssertTrue(model.isObserving)
+        model.stopObserving()
+    }
+
     // MARK: - Disk
 
     /// Disk earns a daily row only when it is genuinely urgent.

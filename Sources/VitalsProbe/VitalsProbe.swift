@@ -36,7 +36,10 @@ struct VitalsProbe {
                 interval: doubleOption(arguments, "--interval") ?? 2
             )
         case "process-cost":
-            printProcessCost(pid: intOption(arguments, "--pid").map(Int32.init))
+            printProcessCost(
+                pid: intOption(arguments, "--pid").map(Int32.init),
+                seconds: doubleOption(arguments, "--seconds") ?? 2
+            )
         case "-h", "--help", "help":
             printUsage()
         default:
@@ -62,7 +65,8 @@ struct VitalsProbe {
               watch [--minutes N] [--interval S]
                                              live suspicion observation; reports
                                              every label produced during the run
-              process-cost [--pid N]         footprint and CPU of a running process,
+              process-cost [--pid N] [--seconds S]
+                                             footprint and CPU of a running process,
                                              read with this app's own samplers
             """
         )
@@ -365,11 +369,14 @@ struct VitalsProbe {
 
     /// Reads a live process with the app's own samplers, which is how the recorded idle
     /// footprint and idle CPU figures are taken - no `ps`, no `top`.
-    static func printProcessCost(pid: Int32?) {
+    static func printProcessCost(pid: Int32?, seconds: Double) {
         let target = pid ?? ProcessInfo.processInfo.processIdentifier
         let sampler = ProcessSampler()
         let first = sampler.read()
-        Thread.sleep(forTimeInterval: 2)
+        // A CPU average over a couple of seconds is dominated by whatever happened to land in
+        // that window. The idle budget is stated per minute, so the interval is configurable
+        // and the measurement says which one it used.
+        Thread.sleep(forTimeInterval: seconds)
         let second = sampler.read()
 
         guard let before = first.samples.first(where: { $0.key.pid == target }),

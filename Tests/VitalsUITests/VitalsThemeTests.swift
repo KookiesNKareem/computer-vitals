@@ -2,111 +2,155 @@ import XCTest
 
 @testable import VitalsUI
 
-/// The palette, measured.
+/// The palette, measured, in both contrast variants.
 ///
-/// The revised design brief called for a high-luminance text hierarchy meeting at
-/// least WCAG AA. These tests compute the real contrast ratio for every text tier
-/// against every surface it can sit on, so a token cannot be darkened later without
-/// failing the build.
+/// The brief calls for a high-luminance text hierarchy meeting at least WCAG AA in every
+/// state. These tests compute the real contrast ratio for every text tier against every
+/// surface it can sit on, in both the default and the increased-contrast surface, so a
+/// token cannot be darkened later without failing the build.
 final class VitalsThemeTests: XCTestCase {
     /// WCAG AA for normal-size text.
     private let aa = 4.5
-    /// WCAG AAA for normal-size text, which the primary tiers are held to.
+    /// WCAG AAA for normal-size text.
     private let aaa = 7.0
 
-    func testEveryInkTierClearsAAOnEverySurface() {
-        for surface in Contrast.Token.surfaces {
-            for tier in Contrast.Token.inkTiers {
-                let ratio = Contrast.ratio(tier.value, on: surface.value)
-                XCTAssertGreaterThanOrEqual(
-                    ratio, aa,
-                    "\(tier.name) on \(surface.name) is \(String(format: "%.2f", ratio)):1, below AA"
-                )
+    private var variants: [(name: String, tokens: VitalsPalette.Tokens)] {
+        [
+            ("standard", VitalsPalette.standardTokens),
+            ("increased contrast", VitalsPalette.highContrastTokens),
+        ]
+    }
+
+    func testEveryInkTierClearsAAOnEverySurfaceInEveryVariant() {
+        for variant in variants {
+            for surface in variant.tokens.surfaces {
+                for tier in variant.tokens.inkTiers {
+                    let ratio = Contrast.ratio(tier.value, on: surface.value)
+                    XCTAssertGreaterThanOrEqual(
+                        ratio, aa,
+                        "\(variant.name): \(tier.name) on \(surface.name) is "
+                            + "\(String(format: "%.2f", ratio)):1, below AA"
+                    )
+                }
             }
         }
     }
 
-    /// The two tiers that carry body text and secondary prose are held to AAA, not just
-    /// AA - the faint-text failure this palette was revised to fix lived here.
+    /// The two tiers carrying body text and secondary prose are held to AAA - the faint-text
+    /// failure this palette was revised to fix lived here.
     func testPrimaryAndSecondaryInkClearAAA() {
-        for surface in Contrast.Token.surfaces {
-            for tier in [("ink", Contrast.Token.ink), ("ink2", Contrast.Token.ink2)] {
-                let ratio = Contrast.ratio(tier.1, on: surface.value)
-                XCTAssertGreaterThanOrEqual(
-                    ratio, aaa,
-                    "\(tier.0) on \(surface.name) is \(String(format: "%.2f", ratio)):1, below AAA"
-                )
+        for variant in variants {
+            for surface in variant.tokens.surfaces {
+                for tier in [("ink", variant.tokens.ink), ("ink2", variant.tokens.ink2)] {
+                    let ratio = Contrast.ratio(tier.1, on: surface.value)
+                    XCTAssertGreaterThanOrEqual(
+                        ratio, aaa,
+                        "\(variant.name): \(tier.0) on \(surface.name) is "
+                            + "\(String(format: "%.2f", ratio)):1, below AAA"
+                    )
+                }
             }
         }
     }
 
     func testPrimaryInkIsGenuinelyHighLuminance() {
-        let ratio = Contrast.ratio(Contrast.Token.ink, on: Contrast.Token.background)
+        for variant in variants {
+            let ratio = Contrast.ratio(variant.tokens.ink, on: variant.tokens.background)
+            XCTAssertGreaterThan(
+                ratio, 17,
+                "\(variant.name): primary ink measured \(String(format: "%.2f", ratio)):1"
+            )
+        }
+    }
+
+    /// The faintest tier is the one that previously failed outright. It is still the
+    /// faintest, and it is now comfortably readable.
+    func testFaintestTierIsComfortablyReadable() {
         XCTAssertGreaterThan(
-            ratio, 17,
-            "primary ink measured \(String(format: "%.2f", ratio)):1; the brief calls for a bright top tier"
+            Contrast.ratio(VitalsPalette.standardTokens.ink4, on: VitalsPalette.standardTokens.background),
+            5.0
         )
     }
 
-    /// The faintest tier is the one that previously failed. It is still the faintest,
-    /// but it is now comfortably readable.
-    func testFaintestTierIsStillComfortablyReadable() {
-        let ratio = Contrast.ratio(Contrast.Token.ink4, on: Contrast.Token.background)
-        XCTAssertGreaterThan(ratio, 5.0, "faintest tier measured \(String(format: "%.2f", ratio)):1")
+    /// Increased contrast must actually increase it, tier for tier - otherwise honouring the
+    /// setting is cosmetic.
+    func testIncreasedContrastRaisesEveryTier() {
+        let standard = VitalsPalette.standardTokens
+        let increased = VitalsPalette.highContrastTokens
+        for (index, tier) in standard.inkTiers.enumerated() {
+            let before = Contrast.ratio(tier.value, on: standard.background)
+            let after = Contrast.ratio(increased.inkTiers[index].value, on: increased.background)
+            XCTAssertGreaterThan(after, before, "\(tier.name) must be higher contrast, not merely different")
+        }
+        // And the faintest tier clears AAA in that variant, not merely AA.
+        XCTAssertGreaterThanOrEqual(
+            Contrast.ratio(increased.ink4, on: increased.background), aaa
+        )
     }
 
-    func testStatusHuesClearAAOnEverySurface() {
-        for surface in Contrast.Token.surfaces {
-            for hue in Contrast.Token.statusHues {
-                let ratio = Contrast.ratio(hue.value, on: surface.value)
-                XCTAssertGreaterThanOrEqual(
-                    ratio, aa,
-                    "\(hue.name) on \(surface.name) is \(String(format: "%.2f", ratio)):1, below AA"
+    func testSemanticHuesClearAAOnEverySurfaceInEveryVariant() {
+        for variant in variants {
+            for surface in variant.tokens.surfaces {
+                for hue in variant.tokens.semanticHues {
+                    let ratio = Contrast.ratio(hue.value, on: surface.value)
+                    XCTAssertGreaterThanOrEqual(
+                        ratio, aa,
+                        "\(variant.name): \(hue.name) on \(surface.name) is "
+                            + "\(String(format: "%.2f", ratio)):1, below AA"
+                    )
+                }
+            }
+        }
+    }
+
+    /// The primary button puts dark ink on the accent fill. That pair has to clear AA too,
+    /// and it is the one place in the product where the accent is a background.
+    func testPrimaryButtonInkOnAccentClearsAA() {
+        for variant in variants {
+            let ratio = Contrast.ratio(variant.tokens.background, on: variant.tokens.accent)
+            XCTAssertGreaterThanOrEqual(
+                ratio, aa,
+                "\(variant.name): primary button ink on accent is \(String(format: "%.2f", ratio)):1"
+            )
+        }
+    }
+
+    /// The tiers must be a genuine hierarchy: each measurably quieter than the one above, or
+    /// the hierarchy is decorative.
+    func testInkTiersDescendMonotonically() {
+        for variant in variants {
+            let ratios = variant.tokens.inkTiers.map {
+                Contrast.ratio($0.value, on: variant.tokens.background)
+            }
+            for index in 1..<ratios.count {
+                XCTAssertLessThan(
+                    ratios[index], ratios[index - 1],
+                    "\(variant.name): tier \(index) must be quieter than tier \(index - 1)"
                 )
             }
         }
     }
 
-    /// The tiers must be a genuine hierarchy: each step measurably quieter than the one
-    /// above, or the hierarchy is decorative.
-    func testInkTiersDescendMonotonically() {
-        let ratios = Contrast.Token.inkTiers.map {
-            Contrast.ratio($0.value, on: Contrast.Token.background)
-        }
-        for index in 1..<ratios.count {
-            XCTAssertLessThan(
-                ratios[index], ratios[index - 1],
-                "tier \(index) must be quieter than tier \(index - 1)"
-            )
-        }
+    /// Structure must not depend on a subtle value difference when contrast is increased.
+    func testIncreasedContrastThickensBorders() {
+        XCTAssertGreaterThan(VitalsPalette.highContrast.hairlineWidth, VitalsPalette.standard.hairlineWidth)
+        XCTAssertTrue(VitalsPalette.highContrast.isHighContrast)
+        XCTAssertFalse(VitalsPalette.standard.isHighContrast)
+    }
+
+    func testPaletteResolvesFromTheContrastSetting() {
+        XCTAssertEqual(VitalsPalette.resolved(increasedContrast: false), .standard)
+        XCTAssertEqual(VitalsPalette.resolved(increasedContrast: true), .highContrast)
     }
 
     /// Sanity check on the contrast maths itself, against known values.
     func testContrastArithmeticMatchesKnownValues() {
         XCTAssertEqual(Contrast.ratio(0xFFFFFF, on: 0x000000), 21, accuracy: 0.01)
         XCTAssertEqual(Contrast.ratio(0x000000, on: 0x000000), 1, accuracy: 0.001)
-        // Ratio is symmetric.
         XCTAssertEqual(
             Contrast.ratio(0xFFFFFF, on: 0x767676),
             Contrast.ratio(0x767676, on: 0xFFFFFF),
             accuracy: 0.001
         )
-    }
-
-    // MARK: - Colour is never the only carrier
-
-    func testRemainingColourBandsAreDistinctAndOrdered() {
-        XCTAssertEqual(VitalsTheme.remainingColor(percent: 5), VitalsTheme.critical)
-        XCTAssertEqual(VitalsTheme.remainingColor(percent: 10), VitalsTheme.critical)
-        XCTAssertEqual(VitalsTheme.remainingColor(percent: 11), VitalsTheme.warn)
-        XCTAssertEqual(VitalsTheme.remainingColor(percent: 25), VitalsTheme.warn)
-        XCTAssertEqual(VitalsTheme.remainingColor(percent: 26), VitalsTheme.brand)
-        XCTAssertEqual(VitalsTheme.remainingColor(percent: 100), VitalsTheme.brand)
-    }
-
-    func testUsageColourBandsAreDistinctAndOrdered() {
-        XCTAssertEqual(VitalsTheme.usageColor(fraction: 0.10), VitalsTheme.brand)
-        XCTAssertEqual(VitalsTheme.usageColor(fraction: 0.80), VitalsTheme.warn)
-        XCTAssertEqual(VitalsTheme.usageColor(fraction: 0.95), VitalsTheme.critical)
     }
 }

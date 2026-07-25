@@ -65,9 +65,13 @@ public struct MachineConditionSample: Sendable, Equatable {
 public struct ProcessHistoryStore: Sendable {
     public private(set) var thresholds: SuspicionThresholds
     private var series: [String: [GroupHistorySample]] = [:]
-    /// Member identities seen at the previous sample, so a group whose entire
-    /// membership was replaced is not credited with the old members' history.
-    private var lastMembers: [String: Set<ProcessKey>] = [:]
+    /// Member identities seen at the previous sample, so a group whose entire membership was
+    /// replaced is not credited with the old members' history.
+    ///
+    /// Stored as the array the sampler produced rather than as a `Set`. Building a set per
+    /// group per tick meant several hundred allocations a second for a check that, at typical
+    /// group sizes, is faster as a short nested scan with an early exit.
+    private var lastMembers: [String: [ProcessKey]] = [:]
     private var lastSampleUptime: Double?
     /// Uptime of the most recent gap. Everything before it is unusable, so the window
     /// stays incomplete until enough new samples accumulate past it.
@@ -108,14 +112,14 @@ public struct ProcessHistoryStore: Sendable {
         }
 
         for group in groups {
-            let members = Set(group.members)
-            // Wholesale membership replacement means the name persisted but the processes
-            // behind it did not. Judging the new processes on the old ones' history would be
-            // the group-level equivalent of PID reuse.
-            if let previous = lastMembers[group.groupID], previous.isDisjoint(with: members), !previous.isEmpty {
+            // Wholesale membership replacement means the name persisted but the processes behind
+            // it did not. Judging the new processes on the old ones' history would be the
+            // group-level equivalent of PID reuse.
+            if let previous = lastMembers[group.groupID], !previous.isEmpty,
+               Self.areDisjoint(previous, group.members) {
                 series[group.groupID] = []
             }
-            lastMembers[group.groupID] = members
+            lastMembers[group.groupID] = group.members
 
             var samples = series[group.groupID] ?? []
             samples.append(
@@ -135,9 +139,25 @@ public struct ProcessHistoryStore: Sendable {
     }
 
     /// Samples inside the current observation window for one group.
-    public func window(for groupID: String, now uptime: Double) -> [GroupHistorySample] {
+    ///
+    /// Returns a slice rather than a copy. On a busy Mac there are several hundred groups and
+    /// this is asked for on every tick, so allocating a fresh 150-element array per group per
+    /// pass was measurable idle CPU for no benefit. The series is append-only and ordered by
+    /// uptime, so the window is always a suffix and finding its start is a scan from the end
+    /// rather than a filter over the whole thing.
+    public func windowSlice(for groupID: String, now uptime: Double) -> ArraySlice<GroupHistorySample> {
+        guard let samples = series[groupID], !samples.isEmpty else { return [] }
         let cutoff = uptime - thresholds.windowDuration
-        return (series[groupID] ?? []).filter { $0.uptime >= cutoff }
+        var start = samples.count
+        while start > 0, samples[start - 1].uptime >= cutoff {
+            start -= 1
+        }
+        return samples[start...]
+    }
+
+    /// Convenience for tests and callers that genuinely want a copy.
+    public func window(for groupID: String, now uptime: Double) -> [GroupHistorySample] {
+        Array(windowSlice(for: groupID, now: uptime))
     }
 
     /// Whether a full, hole-free window has been observed.
@@ -146,7 +166,15 @@ public struct ProcessHistoryStore: Sendable {
     /// second is what makes hiding the window suppress labels rather than quietly
     /// judge a sparse series as if it were dense.
     public func windowState(for groupID: String, now uptime: Double) -> ObservationWindow {
-        let samples = window(for: groupID, now: uptime)
+        windowState(samples: windowSlice(for: groupID, now: uptime), now: uptime)
+    }
+
+    /// The same computation against already-fetched samples, so a caller that needs both the
+    /// samples and their window state does not walk the series twice.
+    public func windowState(
+        samples: ArraySlice<GroupHistorySample>,
+        now uptime: Double
+    ) -> ObservationWindow {
         let observed = samples.count > 1 ? (samples.last!.uptime - samples.first!.uptime) : 0
         let expected = thresholds.expectedSampleCount
 
@@ -158,7 +186,7 @@ public struct ProcessHistoryStore: Sendable {
         if observed < thresholds.windowDuration - thresholds.sampleInterval {
             complete = false
         }
-        if let internalGap = largestGap(in: samples), internalGap > thresholds.maximumGap {
+        if let internalGap = Self.largestGap(in: samples), internalGap > thresholds.maximumGap {
             complete = false
         }
         // A dense window should be near its expected sample count. Materially fewer
@@ -181,11 +209,29 @@ public struct ProcessHistoryStore: Sendable {
         )
     }
 
-    private func largestGap(in samples: [GroupHistorySample]) -> Double? {
+    /// Whether two member lists share no process at all.
+    ///
+    /// Exact, not approximate: an identity guarantee on the highest-stakes feature in the
+    /// product is not something to trade for speed. Groups are almost always tiny, so a nested
+    /// scan with an early exit beats hashing; the set path exists only so a pathologically
+    /// large group cannot turn this quadratic.
+    static func areDisjoint(_ previous: [ProcessKey], _ current: [ProcessKey]) -> Bool {
+        if previous.count > 32 || current.count > 32 {
+            return Set(previous).isDisjoint(with: Set(current))
+        }
+        for key in current where previous.contains(key) {
+            return false
+        }
+        return true
+    }
+
+    private static func largestGap(in samples: ArraySlice<GroupHistorySample>) -> Double? {
         guard samples.count > 1 else { return nil }
         var largest = 0.0
-        for index in 1..<samples.count {
-            largest = max(largest, samples[index].uptime - samples[index - 1].uptime)
+        var previous = samples.first!.uptime
+        for sample in samples.dropFirst() {
+            largest = max(largest, sample.uptime - previous)
+            previous = sample.uptime
         }
         return largest
     }

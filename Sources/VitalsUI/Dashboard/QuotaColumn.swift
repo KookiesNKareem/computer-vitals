@@ -8,6 +8,8 @@ struct QuotaColumn: View {
     let now: Date
     let isCompact: Bool
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
         Panel(title: "Model quota") {
             switch module.status {
@@ -15,8 +17,9 @@ struct QuotaColumn: View {
                 // The whole column collapses to a hint. System health is untouched.
                 QuietNote(
                     text: "The quota tool is not installed, so no quota windows can be read. "
-                        + "System readings below are unaffected.",
-                    symbol: "info.circle"
+                        + "System readings are unaffected.",
+                    severity: .notable,
+                    symbolOverride: "info.circle"
                 )
             case .loading where providers.isEmpty:
                 QuietNote(text: "Reading quota windows…")
@@ -24,10 +27,11 @@ struct QuotaColumn: View {
                 if providers.isEmpty {
                     QuietNote(
                         text: "No providers are enabled. Choose which to watch in Settings.",
-                        symbol: "info.circle"
+                        severity: .notable,
+                        symbolOverride: "info.circle"
                     )
                 } else {
-                    VStack(spacing: 12) {
+                    VStack(spacing: VitalsTheme.Spacing.element) {
                         ForEach(providers) { provider in
                             ProviderCard(
                                 provider: provider,
@@ -36,10 +40,10 @@ struct QuotaColumn: View {
                                 isCompact: isCompact
                             )
                         }
-                        // A module-level failure gets one quiet line, not a banner, and only
-                        // after the retained values have been rendered.
+                        // A module-level failure gets one quiet line, not a banner, and only after
+                        // the retained values have been rendered.
                         if let note = moduleNote {
-                            QuietNote(text: note, color: VitalsTheme.warn, symbol: "clock.arrow.circlepath")
+                            QuietNote(text: note, severity: Severity.module(module.status))
                         }
                     }
                 }
@@ -49,11 +53,11 @@ struct QuotaColumn: View {
 
     /// Wording for a module-level failure.
     ///
-    /// Deliberately does not include `module.detail`: raw tool and credential errors stay
-    /// in the diagnostics window, never the daily dashboard.
+    /// Deliberately excludes `module.detail`: raw tool and credential errors stay in the
+    /// diagnostics window and never reach the daily dashboard.
     private var moduleNote: String? {
         switch module.status {
-        case .fresh, .loading:
+        case .fresh, .loading, .signedOut, .unavailable:
             return nil
         case let .stale(reason):
             switch reason {
@@ -68,16 +72,12 @@ struct QuotaColumn: View {
                     + "(version \(observed)). Showing the previous reading."
             }
         case let .rateLimited(retryAt):
-            if let retryAt {
-                let formatter = DateFormatter()
-                formatter.timeStyle = .short
-                return "The provider is rate limiting. Retrying at \(formatter.string(from: retryAt))."
+            guard let retryAt else {
+                return "The provider is rate limiting. Showing the previous reading."
             }
-            return "The provider is rate limiting. Showing the previous reading."
-        case .signedOut:
-            return nil
-        case .unavailable:
-            return nil
+            let formatter = DateFormatter()
+            formatter.timeStyle = .short
+            return "The provider is rate limiting. Retrying at \(formatter.string(from: retryAt))."
         }
     }
 }
@@ -89,68 +89,66 @@ struct ProviderCard: View {
     let isStale: Bool
     let isCompact: Bool
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-            switch provider.status {
-            case .authRequired:
-                // One quiet line naming the provider's own sign-in path. No banner, and never
-                // a gauge reading zero - an empty gauge reads as "you are out of quota".
-                QuietNote(
-                    text: "Not signed in. Sign in with the \(provider.label) CLI and the next "
-                        + "refresh will pick it up.",
-                    symbol: "person.crop.circle.badge.questionmark"
-                )
-            case .failed where provider.windows.isEmpty:
-                QuietNote(text: "No quota windows were returned for \(provider.label).", symbol: "info.circle")
-            default:
-                if provider.windows.isEmpty && provider.credits == nil {
-                    QuietNote(text: "No quota windows were returned for \(provider.label).")
-                } else {
-                    windowRows
+        Card {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
+                header
+                switch provider.status {
+                case .authRequired:
+                    // One quiet line naming where to sign in. No banner, and never a gauge
+                    // reading zero - an empty gauge reads as "you are out of quota".
+                    QuietNote(
+                        text: "Not signed in. Sign in with the \(provider.label) CLI and the next "
+                            + "refresh will pick it up.",
+                        severity: .notable,
+                        symbolOverride: "person.crop.circle.badge.questionmark"
+                    )
+                default:
+                    if provider.windows.isEmpty && provider.credits == nil {
+                        QuietNote(text: "No quota windows were returned for \(provider.label).")
+                    } else {
+                        windowRows
+                    }
                 }
             }
         }
-        .padding(11)
-        .background(
-            VitalsTheme.panelRaised, in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.panelCorner - 2)
-        )
         .staleValue(isStale)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityHeader)
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: VitalsTheme.Spacing.element) {
             if let headline = provider.headlineWindow, !isCompact {
                 ZStack {
                     RingGauge(
                         fraction: Double(headline.percentRemaining) / 100,
-                        color: VitalsTheme.remainingColor(percent: headline.percentRemaining),
-                        diameter: 62
+                        severity: Severity.quotaRemaining(percent: headline.percentRemaining)
                     )
                     VStack(spacing: -1) {
                         Text("\(headline.percentRemaining)")
-                            .font(VitalsTheme.number(19, weight: .semibold))
-                            .foregroundStyle(VitalsTheme.ink)
+                            .font(VitalsTheme.number(VitalsTheme.FontSize.gauge, weight: .semibold))
+                            .foregroundStyle(palette.ink)
                             .monospacedDigit()
                         Text("LEFT")
                             .font(VitalsTheme.label(7))
                             .tracking(1)
-                            .foregroundStyle(VitalsTheme.ink3)
+                            .foregroundStyle(palette.ink3)
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
+                HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.tight) {
                     Text(provider.label)
-                        .font(VitalsTheme.text(15, weight: .semibold))
-                        .foregroundStyle(VitalsTheme.ink)
+                        .font(VitalsTheme.text(VitalsTheme.FontSize.cardTitle, weight: .semibold))
+                        .foregroundStyle(palette.ink)
                     if let plan = provider.plan {
                         Text(plan)
                             .font(VitalsTheme.label(9))
-                            .tracking(0.8)
-                            .foregroundStyle(VitalsTheme.ink3)
+                            .tracking(VitalsTheme.Tracking.tight)
+                            .foregroundStyle(palette.ink3)
                     }
                 }
                 if let headline = provider.headlineWindow {
@@ -162,7 +160,7 @@ struct ProviderCard: View {
     }
 
     private var windowRows: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: VitalsTheme.Spacing.row) {
             ForEach(provider.windows) { window in
                 QuotaWindowRow(window: window, now: now, provider: provider.label)
             }
@@ -187,35 +185,41 @@ struct QuotaWindowRow: View {
     let now: Date
     let provider: String
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
-        let color = VitalsTheme.remainingColor(percent: window.percentRemaining)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
+        let severity = Severity.quotaRemaining(percent: window.percentRemaining)
+        VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+            HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.row) {
+                VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                     Text(window.label)
-                        .font(VitalsTheme.text(12, weight: .medium))
-                        .foregroundStyle(VitalsTheme.ink2)
+                        .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .medium))
+                        .foregroundStyle(palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                     // A percentage without a reset time is not a decision, so the two always
-                    // travel together - and a window with no reset time simply omits it
-                    // rather than inventing a countdown.
+                    // travel together - and a window with no reset time omits it rather than
+                    // inventing a countdown.
                     if let reset = ResetWording.text(resetsAt: window.resetsAt, now: now) {
                         Text(resetPrefix + reset)
-                            .font(VitalsTheme.text(10))
-                            .foregroundStyle(VitalsTheme.ink4)
+                            .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+                            .foregroundStyle(palette.ink4)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Spacer(minLength: 4)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text("\(window.percentRemaining)%")
-                        .font(VitalsTheme.number(14, weight: .semibold))
-                        .foregroundStyle(color)
-                        .monospacedDigit()
-                    Text("left")
-                        .font(VitalsTheme.label(8))
-                        .foregroundStyle(VitalsTheme.ink4)
+                Spacer(minLength: VitalsTheme.Spacing.tight)
+                HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
+                    if let word = severity.word, severity >= .warning {
+                        SeverityBadge(severity: severity, text: word)
+                    }
+                    ValueWithUnit(
+                        value: "\(window.percentRemaining)%",
+                        unit: "left",
+                        size: 14,
+                        severity: severity
+                    )
                 }
             }
-            MetricRail(fraction: Double(window.percentRemaining) / 100, color: color)
+            MetricRail(fraction: Double(window.percentRemaining) / 100, severity: severity)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -233,6 +237,9 @@ struct QuotaWindowRow: View {
         } else {
             parts.append("no reset time reported")
         }
+        if let word = Severity.quotaRemaining(percent: window.percentRemaining).word {
+            parts.append(word)
+        }
         return parts.joined(separator: ", ")
     }
 }
@@ -242,26 +249,26 @@ struct CreditsRow: View {
     let credits: QuotaCredits
     let provider: String
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.row) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 Text("Credits")
-                    .font(VitalsTheme.text(12, weight: .medium))
-                    .foregroundStyle(VitalsTheme.ink2)
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .medium))
+                    .foregroundStyle(palette.ink2)
                 Text("pay-as-you-go balance")
-                    .font(VitalsTheme.text(10))
-                    .foregroundStyle(VitalsTheme.ink4)
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+                    .foregroundStyle(palette.ink4)
             }
-            Spacer(minLength: 4)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value)
-                    .font(VitalsTheme.number(14, weight: .semibold))
-                    .foregroundStyle(credits.isUnlimited ? VitalsTheme.brand : balanceColor)
-                    .monospacedDigit()
-                Text(credits.isUnlimited ? "" : credits.unit)
-                    .font(VitalsTheme.label(8))
-                    .foregroundStyle(VitalsTheme.ink4)
-            }
+            Spacer(minLength: VitalsTheme.Spacing.tight)
+            // A zero balance is a fact, not an alarm: a plan-based provider with no credits is
+            // working exactly as intended, so this is always calm.
+            ValueWithUnit(
+                value: value,
+                unit: credits.isUnlimited ? nil : credits.unit,
+                size: 14
+            )
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
@@ -274,11 +281,5 @@ struct CreditsRow: View {
         return credits.remaining == credits.remaining.rounded()
             ? String(Int(credits.remaining))
             : String(format: "%.2f", credits.remaining)
-    }
-
-    /// A zero balance is a fact, not an alarm: a plan-based provider with no credits is
-    /// working exactly as intended.
-    private var balanceColor: Color {
-        VitalsTheme.ink
     }
 }

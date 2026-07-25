@@ -29,7 +29,10 @@ guard let app = NSWorkspace.shared.runningApplications.first(where: {
     exit(1)
 }
 
-let listOptions = CGWindowListOption(arrayLiteral: .optionOnScreenOnly, .excludeDesktopElements)
+// `.optionAll` rather than `.optionOnScreenOnly`: the on-screen list is scoped to the
+// caller's Space, so a window sitting on another desktop - which is normal when this runs
+// from a full-screen terminal - would look as though it did not exist.
+let listOptions = CGWindowListOption(arrayLiteral: .optionAll, .excludeDesktopElements)
 guard let windows = CGWindowListCopyWindowInfo(listOptions, kCGNullWindowID) as? [[String: Any]] else {
     FileHandle.standardError.write(Data("could not enumerate windows\n".utf8))
     exit(1)

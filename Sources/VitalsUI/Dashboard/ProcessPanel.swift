@@ -1,40 +1,40 @@
 import SwiftUI
 import VitalsCore
 
-/// "What's using this Mac" - the diagnostic surface, not a leaderboard.
+/// "What's using this Mac" - a diagnostic surface, not a leaderboard.
 ///
-/// Two sort orders, because CPU and memory are separate questions with separate
-/// answers. Helpers rolled up, because a helper suite's real total is invisible per-PID.
-/// A readable number beside every bar, because a bar alone cannot be diagnosed. And the
-/// units explained in the product rather than only in a document.
+/// Two sort orders, because CPU and memory are separate questions with separate answers.
+/// Helpers rolled up, because a suite's real total is invisible per-PID. A readable number
+/// beside every bar, because a bar alone cannot be diagnosed. And the units explained in
+/// the product rather than only in a document.
 struct ProcessPanel: View {
-    let survey: ProcessSurvey?
+    /// Already sorted and limited by the view model, which caches the sort per sample. Sorting
+    /// here would redo it on every layout pass.
+    let groups: [ProcessGroup]
+    let hasSurvey: Bool
     let report: SuspicionReport
     let headline: (name: String, suspicion: Suspicion)?
     @Binding var sortOrder: ProcessSortOrder
-    let rowLimit: Int
     let isCompact: Bool
     let coreCount: Int
+    /// Diagnostics gets the full unit explanation; the daily window gets the short form.
+    var isDetailed: Bool = false
     var onOpenDiagnostics: (() -> Void)?
 
     var body: some View {
         Panel(title: "What's using this Mac", accessory: AnyView(accessory)) {
-            if let survey {
-                VStack(alignment: .leading, spacing: 10) {
-                    // The only thing a verdict changes on the daily window: one banner, with
-                    // its reasons and its observation window.
+            if hasSurvey {
+                VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
+                    // The only thing a verdict changes on the daily window: one banner, with its
+                    // reasons and its observation window.
                     if let headline, headline.suspicion.hasLabel {
                         SuspicionBanner(name: headline.name, suspicion: headline.suspicion)
                     }
-                    ProcessTable(
-                        groups: Array(survey.sorted(by: sortOrder).prefix(rowLimit)),
-                        sortOrder: sortOrder,
-                        isCompact: isCompact
-                    )
-                    if headline == nil || !(headline?.suspicion.hasLabel ?? false) {
-                        NothingFlaggedNote(report: report, survey: survey)
+                    ProcessTable(groups: groups, sortOrder: sortOrder, isCompact: isCompact)
+                    if !(headline?.suspicion.hasLabel ?? false) {
+                        NothingFlaggedNote(report: report)
                     }
-                    UnitExplanation(coreCount: coreCount)
+                    UnitExplanation(coreCount: coreCount, isDetailed: isDetailed)
                 }
             } else {
                 QuietNote(text: "Reading processes…")
@@ -43,21 +43,23 @@ struct ProcessPanel: View {
     }
 
     private var accessory: some View {
-        HStack(spacing: 8) {
-            Picker("Sort by", selection: $sortOrder) {
-                ForEach(ProcessSortOrder.allCases, id: \.self) { order in
-                    Text(order.label).tag(order)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 150)
-            .accessibilityLabel("Sort processes by")
+        HStack(spacing: VitalsTheme.Spacing.row) {
+            VitalsSegmentedPicker(
+                label: "Sort processes by",
+                selection: $sortOrder,
+                title: \.label,
+                width: isCompact ? 118 : 140
+            )
             if let onOpenDiagnostics {
-                Button("Details", action: onOpenDiagnostics)
-                    .buttonStyle(.link)
-                    .font(VitalsTheme.text(11))
-                    .accessibilityHint("Opens the diagnostics window")
+                Button(action: onOpenDiagnostics) {
+                    ControlLabel(
+                        title: "Details",
+                        systemImage: "list.bullet.rectangle",
+                        showsTitle: !isCompact
+                    )
+                }
+                .vitalsButton(.quiet)
+                .help("Open the diagnostics window")
             }
         }
     }
@@ -69,17 +71,21 @@ struct ProcessTable: View {
     let sortOrder: ProcessSortOrder
     let isCompact: Bool
 
+    @Environment(\.vitalsPalette) private var palette
+
     var body: some View {
         VStack(spacing: 0) {
             header
             if groups.isEmpty {
                 QuietNote(text: "No readable processes yet.")
-                    .padding(.top, 6)
+                    .padding(.top, VitalsTheme.Spacing.tight)
             } else {
                 ForEach(groups) { group in
                     ProcessRow(group: group, isCompact: isCompact)
                     if group.id != groups.last?.id {
-                        Divider().overlay(VitalsTheme.hairline)
+                        Rectangle()
+                            .fill(palette.hairline.opacity(0.6))
+                            .frame(height: 1)
                     }
                 }
             }
@@ -87,14 +93,20 @@ struct ProcessTable: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: VitalsTheme.Spacing.row) {
             MicroLabel(text: sortOrder.columnHeading)
-            Spacer(minLength: 4)
-            MicroLabel(text: "CPU").frame(width: isCompact ? 46 : 58, alignment: .trailing)
-            MicroLabel(text: "Footprint").frame(width: isCompact ? 62 : 78, alignment: .trailing)
-            MicroLabel(text: "").frame(width: 16)
+                .lineLimit(1)
+            Spacer(minLength: VitalsTheme.Spacing.tight)
+            MicroLabel(text: "CPU")
+                .lineLimit(1)
+                .frame(width: ProcessRow.cpuWidth(isCompact), alignment: .trailing)
+            // A column header must never wrap: "FOOTPRIN / T" is worse than a shorter word.
+            MicroLabel(text: isCompact ? "Memory" : "Footprint")
+                .lineLimit(1)
+                .frame(width: ProcessRow.footprintWidth(isCompact), alignment: .trailing)
+            Spacer().frame(width: VitalsTheme.Layout.growthColumnWidth)
         }
-        .padding(.bottom, 5)
+        .padding(.bottom, VitalsTheme.Spacing.tight)
         .accessibilityHidden(true)
     }
 }
@@ -103,48 +115,56 @@ struct ProcessRow: View {
     let group: ProcessGroup
     let isCompact: Bool
 
+    @Environment(\.vitalsPalette) private var palette
+
+    static func cpuWidth(_ isCompact: Bool) -> CGFloat {
+        isCompact ? VitalsTheme.Layout.cpuColumnWidthCompact : VitalsTheme.Layout.cpuColumnWidth
+    }
+
+    static func footprintWidth(_ isCompact: Bool) -> CGFloat {
+        isCompact
+            ? VitalsTheme.Layout.footprintColumnWidthCompact
+            : VitalsTheme.Layout.footprintColumnWidth
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        let severity = Severity.suspicion(group.suspicion)
+        HStack(spacing: VitalsTheme.Spacing.row) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 Text(group.titleWithCount)
-                    .font(VitalsTheme.text(12, weight: .medium))
-                    .foregroundStyle(VitalsTheme.ink2)
-                    // At narrow widths the name wraps rather than truncating: a truncated
-                    // process name is the one thing on this row that cannot be guessed.
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .medium))
+                    .foregroundStyle(palette.ink2)
+                    // At narrow widths the name wraps rather than truncating: a truncated process
+                    // name is the one thing on this row that cannot be inferred.
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
-                if group.suspicion.hasLabel, let label = group.suspicion.label {
-                    Text(label)
-                        .font(VitalsTheme.label(8))
-                        .tracking(0.8)
-                        .foregroundStyle(
-                            group.suspicion.isStrong ? VitalsTheme.critical : VitalsTheme.warn
-                        )
+                if let label = group.suspicion.label {
+                    SeverityBadge(severity: severity, text: label)
                 }
             }
-            Spacer(minLength: 4)
-            // The readable value, always. A bar with no number is a leaderboard.
+            Spacer(minLength: VitalsTheme.Spacing.tight)
+            // The readable value, always.
             Text(cpuText)
-                .font(VitalsTheme.number(12))
-                .foregroundStyle(VitalsTheme.ink)
+                .font(VitalsTheme.number(VitalsTheme.FontSize.body))
+                .foregroundStyle(palette.ink)
                 .monospacedDigit()
-                .frame(width: isCompact ? 46 : 58, alignment: .trailing)
+                .frame(width: Self.cpuWidth(isCompact), alignment: .trailing)
             Text(group.footprint.formatted())
-                .font(VitalsTheme.number(12))
-                .foregroundStyle(VitalsTheme.ink)
+                .font(VitalsTheme.number(VitalsTheme.FontSize.body))
+                .foregroundStyle(palette.ink)
                 .monospacedDigit()
-                .frame(width: isCompact ? 62 : 78, alignment: .trailing)
+                .frame(width: Self.footprintWidth(isCompact), alignment: .trailing)
             GrowthGlyph(growth: group.growth)
-                .frame(width: 16)
+                .frame(width: VitalsTheme.Layout.growthColumnWidth, alignment: .trailing)
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, VitalsTheme.Spacing.tight + 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(group.titleWithCount)
         .accessibilityValue(accessibilityValue)
     }
 
     /// Sub-one-percent reads as "<1%" rather than "0%", which would claim the process is
-    /// using nothing.
+    /// using nothing at all.
     private var cpuText: String {
         if group.cpuPercent >= 1 { return "\(Int(group.cpuPercent.rounded()))%" }
         if group.cpuPercent > 0 { return "<1%" }
@@ -168,80 +188,92 @@ struct SuspicionBanner: View {
     let name: String
     let suspicion: Suspicion
 
+    @Environment(\.vitalsPalette) private var palette
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                // A shape as well as a hue, so the level does not depend on colour.
-                Image(systemName: suspicion.isStrong ? "exclamationmark.2" : "questionmark.circle")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(accentColor)
-                    .accessibilityHidden(true)
-                Text(suspicion.label ?? "")
-                    .font(VitalsTheme.label(10))
-                    .tracking(1)
-                    .foregroundStyle(accentColor)
+        let severity = Severity.suspicion(suspicion)
+        let style = severity.style(palette: palette, differentiateWithoutColor: differentiateWithoutColor)
+        VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight + 1) {
+            HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
+                SeverityBadge(severity: severity, text: suspicion.label ?? "")
                 Text(name)
-                    .font(VitalsTheme.text(12, weight: .semibold))
-                    .foregroundStyle(VitalsTheme.ink)
-                Spacer(minLength: 4)
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: VitalsTheme.Spacing.tight)
                 if let window = suspicion.window {
                     Text("observed \(Int(window.duration / 60))m")
                         .font(VitalsTheme.label(8))
-                        .foregroundStyle(VitalsTheme.ink4)
+                        .foregroundStyle(palette.ink4)
+                        .monospacedDigit()
                 }
             }
             // Every firing signal with its measured value. No label ever appears without them.
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 ForEach(suspicion.reasons) { reason in
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(reason.signal.code)
-                            .font(VitalsTheme.label(9))
-                            .foregroundStyle(VitalsTheme.brand)
-                        Text(reason.detail)
-                            .font(VitalsTheme.text(11))
-                            .foregroundStyle(VitalsTheme.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    SignalLine(code: reason.signal.code, detail: reason.detail, emphasised: true)
                 }
             }
             // Says suspicion, never cause - and says so in the product, not just the docs.
             Text("Correlation over the observation window, not proof. Nothing is stopped or slowed.")
-                .font(VitalsTheme.text(10))
-                .foregroundStyle(VitalsTheme.ink4)
+                .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+                .foregroundStyle(palette.ink4)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
+        .padding(VitalsTheme.Spacing.row + 1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            accentColor.opacity(0.10),
-            in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.panelCorner - 3)
-        )
+        .background(style.wash, in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.insetCorner))
         .overlay(
-            RoundedRectangle(cornerRadius: VitalsTheme.Layout.panelCorner - 3)
-                .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: VitalsTheme.Layout.insetCorner)
+                .strokeBorder(style.border, lineWidth: palette.hairlineWidth)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(suspicion.label ?? "Assessment") for \(name)")
     }
+}
 
-    private var accentColor: Color {
-        suspicion.isStrong ? VitalsTheme.critical : VitalsTheme.warn
+/// One signal code and its measured detail. Shared so a firing signal and a cleared one
+/// are laid out identically and only their emphasis differs.
+struct SignalLine: View {
+    let code: String
+    let detail: String
+    var emphasised: Bool
+
+    @Environment(\.vitalsPalette) private var palette
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
+            Text(code)
+                .font(VitalsTheme.label(9))
+                .foregroundStyle(emphasised ? palette.accent : palette.ink3)
+                .frame(width: 18, alignment: .leading)
+            Text(detail)
+                .font(VitalsTheme.text(11))
+                .foregroundStyle(palette.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
-/// What the surface says when nothing is flagged - which should be almost always.
+/// What the surface says when nothing is flagged, which should be almost always.
 struct NothingFlaggedNote: View {
     let report: SuspicionReport
-    let survey: ProcessSurvey
+
+    @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(palette.positive)
+                .accessibilityHidden(true)
             Text("Nothing flagged")
                 .font(VitalsTheme.text(11, weight: .medium))
-                .foregroundStyle(VitalsTheme.ok)
+                .foregroundStyle(palette.positive)
             Text(subtitle)
-                .font(VitalsTheme.text(10))
-                .foregroundStyle(VitalsTheme.ink4)
+                .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+                .foregroundStyle(palette.ink4)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -261,22 +293,37 @@ struct NothingFlaggedNote: View {
     }
 }
 
-/// The unit explanation, stated in the product.
+/// The unit explanation, stated in the product rather than only in a document.
 ///
-/// Both units are routinely misread: memory as disk size or a lifetime total, and CPU as
-/// a share of the whole machine.
+/// Both units are routinely misread: memory as disk size or a lifetime total, and CPU as a
+/// share of the whole machine.
+///
+/// The daily window gets the short form, so the panel fits at the default window size
+/// without the explanation being the thing that scrolls off. Diagnostics - which exists to
+/// be dense - gets the full version.
 struct UnitExplanation: View {
     let coreCount: Int
+    var isDetailed: Bool = false
+
+    @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
-        Text(
-            "Footprint is live memory in use right now - the same number Activity Monitor shows - "
-                + "not disk size and not a lifetime total. CPU is share of one core, so 100% means "
-                + "one core fully busy out of \(coreCount). Sorting by CPU and by memory gives "
-                + "different answers on purpose."
-        )
-        .font(VitalsTheme.text(10))
-        .foregroundStyle(VitalsTheme.ink4)
-        .fixedSize(horizontal: false, vertical: true)
+        Text(isDetailed ? detailed : brief)
+            .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+            .foregroundStyle(palette.ink4)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var brief: String {
+        "Footprint is live memory, as Activity Monitor shows it. CPU is share of one core, so "
+            + "100% is one core of \(coreCount)."
+    }
+
+    private var detailed: String {
+        "Footprint is live memory in use right now - the same number Activity Monitor shows - "
+            + "not disk size, not install size, and not a lifetime total. CPU is share of one "
+            + "core, so a single group can legitimately read above 100% and the machine's ceiling "
+            + "is \(coreCount * 100)%. Sorting by CPU and by memory gives different answers on "
+            + "purpose: the largest memory consumer on a Mac often uses no measurable CPU at all."
     }
 }

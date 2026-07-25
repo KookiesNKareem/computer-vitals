@@ -15,6 +15,8 @@ public enum VitalsWindow: String {
 /// scene over the same view model, with no change to the data layer.
 public struct VitalsScenes: Scene {
     @State private var model: VitalsViewModel
+    /// Guarantees the app always has a window to show. See `VitalsAppDelegate`.
+    @NSApplicationDelegateAdaptor(VitalsAppDelegate.self) private var appDelegate
 
     public init(model: VitalsViewModel? = nil) {
         _model = State(initialValue: model ?? VitalsViewModel())
@@ -26,6 +28,9 @@ public struct VitalsScenes: Scene {
                 // Dark chrome to match the surface, rather than a light titlebar above a
                 // near-black window.
                 .preferredColorScheme(.dark)
+                // Resolves the palette from the reader's contrast setting once, at the root of
+                // each window, so every view below gets a consistent surface.
+                .vitalsPalette()
         }
         .defaultSize(width: VitalsTheme.Layout.defaultWidth, height: VitalsTheme.Layout.defaultHeight)
         // Standard Mac behaviour: window size and position are restored between launches.

@@ -1,173 +1,114 @@
 import SwiftUI
 
-/// The Computer Vitals design system.
+/// Type scale, spacing rhythm, and layout breakpoints.
 ///
-/// The genre is dark industrial instrumentation: near-black ground, monospaced
-/// numerals so digits align and never reflow, uppercase micro-labels, and one accent
-/// hue doing the work. The identity is original - an electric cyan on near-black, our
-/// own type scale, our own component structure.
+/// Colour lives in `VitalsPalette` and severity in `Severity`; this holds everything that
+/// does not change with the reader's contrast setting.
 ///
-/// ## Ink is deliberately bright
-///
-/// Every text tier is measured against the background and the faintest one still
-/// clears 5:1, well past the 4.5:1 the guidelines ask for. `VitalsThemeTests` computes
-/// the real WCAG contrast ratio for every tier and every status hue and fails the
-/// build if any of them regresses, so "high-luminance hierarchy" is enforced rather
-/// than intended.
+/// The genre is dark industrial instrumentation: monospaced numerals so digits align and
+/// never reflow, uppercase tracked micro-labels, one accent hue doing the work. The
+/// identity is original - our own type scale, spacing, and component structure.
 public enum VitalsTheme {
 
-    // MARK: - Ground
-
-    /// The page ground. Near-black rather than black, so panels can sit above it.
-    public static let background = Color(hex: 0x06080A)
-    /// Panel fill, one step up from the ground.
-    public static let panel = Color(hex: 0x0D1116)
-    /// Panel fill when raised - rows, insets, the diagnostics detail surfaces.
-    public static let panelRaised = Color(hex: 0x141A21)
-    public static let hairline = Color(hex: 0x232C35)
-    /// The unfilled part of a bar or gauge track.
-    public static let track = Color(hex: 0x1B2129)
-
-    // MARK: - Ink
-
-    /// Body text and primary numbers.
-    public static let ink = Color(hex: 0xF4F8FA)
-    /// Secondary prose and table cells.
-    public static let ink2 = Color(hex: 0xC3D2DA)
-    /// Labels, captions, column headers.
-    public static let ink3 = Color(hex: 0x93A6B1)
-    /// The faintest tier. Used only for the quietest markers, and still readable.
-    public static let ink4 = Color(hex: 0x7A8C97)
-
-    // MARK: - Accent and status
-
-    /// The product's own accent. Used for identity and for the primary metric.
-    public static let brand = Color(hex: 0x3FE0F0)
-    /// Healthy. Note that a healthy reading carries no *label* - only value and hue.
-    public static let ok = Color(hex: 0x46D9A6)
-    /// Worth attention.
-    public static let warn = Color(hex: 0xF5B840)
-    /// Genuinely scarce or degraded. Reserved, so it keeps meaning something.
-    public static let critical = Color(hex: 0xFF7A72)
-
-    // MARK: - Metrics
-
-    /// Colour for a remaining-percentage reading, where low is bad.
-    ///
-    /// Colour is never the only carrier: anything exceptional also gets a word or a
-    /// shape, and anything nominal gets no marker at all.
-    public static func remainingColor(percent: Int) -> Color {
-        if percent <= 10 { return critical }
-        if percent <= 25 { return warn }
-        return brand
-    }
-
-    /// Colour for a used-fraction reading, where high is bad.
-    public static func usageColor(fraction: Double) -> Color {
-        if fraction >= 0.90 { return critical }
-        if fraction >= 0.75 { return warn }
-        return brand
-    }
-
     // MARK: - Type
+    //
+    // Two families only. Numbers are always monospaced, so a value changing every two
+    // seconds cannot make the layout jump; prose is always the system face.
 
-    /// Numbers are always monospaced so a value changing every two seconds does not
-    /// make the layout jump.
+    /// A measured value.
     public static func number(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
 
+    /// An uppercase tracked micro-label.
     public static func label(_ size: CGFloat = 10, weight: Font.Weight = .semibold) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
 
+    /// Prose.
     public static func text(_ size: CGFloat = 12, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
 
-    // MARK: - Metrics constants
+    /// The type scale, named so a call site says what a size *is* rather than a number.
+    public enum FontSize {
+        /// Panel titles and micro-labels.
+        public static let micro: CGFloat = 10
+        /// Captions and supporting detail.
+        public static let caption: CGFloat = 10
+        /// Secondary prose and table cells.
+        public static let body: CGFloat = 12
+        /// A card's own title.
+        public static let cardTitle: CGFloat = 15
+        /// A row's measured value.
+        public static let rowValue: CGFloat = 13
+        /// A system reading's headline number.
+        public static let metric: CGFloat = 20
+        /// The number inside a ring gauge.
+        public static let gauge: CGFloat = 19
+    }
+
+    /// Letter spacing for the uppercase labels, in one place so it is uniform.
+    public enum Tracking {
+        public static let label: CGFloat = 1.2
+        public static let panelTitle: CGFloat = 1.4
+        public static let tight: CGFloat = 0.8
+    }
+
+    // MARK: - Spacing
+    //
+    // A single rhythm. Every gap in the product is one of these, which is what keeps the
+    // vertical cadence even between panels that were written at different times.
+
+    public enum Spacing {
+        /// Between a label and the value it describes.
+        public static let hairline: CGFloat = 2
+        /// Within a row.
+        public static let tight: CGFloat = 5
+        /// Between rows inside a card.
+        public static let row: CGFloat = 9
+        /// Between elements inside a panel.
+        public static let element: CGFloat = 12
+        /// Between panels.
+        public static let panel: CGFloat = 14
+        /// Panel interior padding.
+        public static let panelPadding: CGFloat = 14
+        /// Card interior padding, one step in from the panel.
+        public static let cardPadding: CGFloat = 11
+    }
+
+    // MARK: - Layout
 
     public enum Layout {
-        /// Below this the two-column dashboard reflows to a single column.
+        /// Below this the dashboard reflows from two columns to one.
         public static let twoColumnMinimumWidth: CGFloat = 720
         /// Below this the system readings collapse to a compact strip.
         public static let compactWidth: CGFloat = 460
         public static let windowMinimumWidth: CGFloat = 380
         public static let windowMinimumHeight: CGFloat = 420
         public static let defaultWidth: CGFloat = 1_040
-        public static let defaultHeight: CGFloat = 680
+        public static let defaultHeight: CGFloat = 720
+        public static let diagnosticsWidth: CGFloat = 960
+        public static let diagnosticsHeight: CGFloat = 760
+
+        /// Corner radii, nested one step in at each level so a card inside a panel does not
+        /// look like it has the same radius by accident.
         public static let panelCorner: CGFloat = 10
-        public static let gutter: CGFloat = 14
-    }
-}
+        public static let cardCorner: CGFloat = 8
+        public static let insetCorner: CGFloat = 7
 
-// MARK: - Colour helpers
+        /// Numeric column widths, so the CPU and footprint columns line up between the daily
+        /// window and diagnostics.
+        public static let cpuColumnWidth: CGFloat = 58
+        public static let cpuColumnWidthCompact: CGFloat = 48
+        public static let footprintColumnWidth: CGFloat = 78
+        public static let footprintColumnWidthCompact: CGFloat = 64
+        public static let growthColumnWidth: CGFloat = 18
 
-extension Color {
-    /// Builds a colour from a hex literal, which is how the tokens above are written so
-    /// they can be read against the measured contrast table.
-    init(hex: UInt32) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: 1
-        )
-    }
-}
-
-/// WCAG relative luminance and contrast, so the palette can be tested rather than
-/// eyeballed.
-public enum Contrast {
-    /// sRGB components in 0-1.
-    public static func relativeLuminance(_ hex: UInt32) -> Double {
-        func channel(_ raw: UInt32) -> Double {
-            let value = Double(raw) / 255
-            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        let red = channel((hex >> 16) & 0xFF)
-        let green = channel((hex >> 8) & 0xFF)
-        let blue = channel(hex & 0xFF)
-        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    }
-
-    /// The WCAG contrast ratio between two colours, from 1:1 to 21:1.
-    public static func ratio(_ foreground: UInt32, on background: UInt32) -> Double {
-        let first = relativeLuminance(foreground)
-        let second = relativeLuminance(background)
-        let lighter = max(first, second)
-        let darker = min(first, second)
-        return (lighter + 0.05) / (darker + 0.05)
-    }
-
-    /// The hex values behind the theme tokens, so tests can measure the real palette
-    /// rather than a copy of it that could drift.
-    public enum Token {
-        public static let background: UInt32 = 0x06080A
-        public static let panel: UInt32 = 0x0D1116
-        public static let panelRaised: UInt32 = 0x141A21
-        public static let ink: UInt32 = 0xF4F8FA
-        public static let ink2: UInt32 = 0xC3D2DA
-        public static let ink3: UInt32 = 0x93A6B1
-        public static let ink4: UInt32 = 0x7A8C97
-        public static let brand: UInt32 = 0x3FE0F0
-        public static let ok: UInt32 = 0x46D9A6
-        public static let warn: UInt32 = 0xF5B840
-        public static let critical: UInt32 = 0xFF7A72
-
-        /// Every tier that carries text, for a sweep test.
-        public static let inkTiers: [(name: String, value: UInt32)] = [
-            ("ink", ink), ("ink2", ink2), ("ink3", ink3), ("ink4", ink4),
-        ]
-
-        public static let statusHues: [(name: String, value: UInt32)] = [
-            ("brand", brand), ("ok", ok), ("warn", warn), ("critical", critical),
-        ]
-
-        /// Every surface text can sit on.
-        public static let surfaces: [(name: String, value: UInt32)] = [
-            ("background", background), ("panel", panel), ("panelRaised", panelRaised),
-        ]
+        /// The ring gauge.
+        public static let gaugeDiameter: CGFloat = 62
+        public static let gaugeLineWidth: CGFloat = 5
+        /// Rail thickness, identical for quota and system readings.
+        public static let railHeight: CGFloat = 4
     }
 }
