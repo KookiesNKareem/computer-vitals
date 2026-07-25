@@ -305,18 +305,40 @@ struct MachineContextPanel: View {
         return lines
     }
 
+    /// Whether the value a row is about to print already states its severity in words.
+    ///
+    /// Memory pressure reads "Warning"/"Critical", which is the same vocabulary as
+    /// `Severity.word`, so a badge beside it would say the word twice. The rule lives here
+    /// rather than at any one call site, so a future row cannot reintroduce the repetition.
+    nonisolated static func valueStatesSeverity(_ value: String, severity: Severity) -> Bool {
+        guard let word = severity.word else { return false }
+        return value.caseInsensitiveCompare(word) == .orderedSame
+    }
+
     private func contextRow(
         _ label: String,
         value: String,
         severity: Severity,
         detail: [String]
     ) -> some View {
-        VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+        // When the value is itself the severity word, the symbol carries the severity
+        // instead of the badge - still never hue alone, but the word is said once.
+        let valueSaysIt = Self.valueStatesSeverity(value, severity: severity)
+        return VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
             HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.tight) {
                 MicroLabel(text: label)
                 Spacer(minLength: VitalsTheme.Spacing.tight)
-                if severity >= .warning, let word = severity.word {
-                    SeverityBadge(severity: severity, text: word)
+                if severity >= .warning {
+                    if valueSaysIt {
+                        if let symbol = severity.symbolName {
+                            Image(systemName: symbol)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(severity.style(palette: palette).tint)
+                                .accessibilityHidden(true)
+                        }
+                    } else if let word = severity.word {
+                        SeverityBadge(severity: severity, text: word)
+                    }
                 }
                 Text(value)
                     .font(VitalsTheme.number(VitalsTheme.FontSize.rowValue, weight: .semibold))
@@ -336,7 +358,10 @@ struct MachineContextPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(([value] + detail + [severity.word].compactMap { $0 }).joined(separator: ", "))
+        .accessibilityValue(
+            ([value] + detail + (valueSaysIt ? [] : [severity.word].compactMap { $0 }))
+                .joined(separator: ", ")
+        )
     }
 }
 

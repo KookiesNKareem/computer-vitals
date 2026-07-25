@@ -187,4 +187,31 @@ final class SeverityTests: XCTestCase {
         XCTAssertLessThan(Severity.notable, Severity.warning)
         XCTAssertLessThan(Severity.warning, Severity.critical)
     }
+
+    // MARK: - A row never says the severity twice
+
+    /// Memory pressure renders as "Warning"/"Critical", which is the severity's own
+    /// vocabulary, so the badge beside it would print the word a second time. The rule that
+    /// suppresses the duplicate lives on the row, not at that one call site.
+    func testMemoryPressureValuesAreRecognisedAsStatingTheirSeverity() {
+        for pressure in [MemoryPressure.warning, .critical] {
+            XCTAssertTrue(
+                MachineContextPanel.valueStatesSeverity(
+                    pressure.label, severity: Severity.memory(pressure: pressure)
+                ),
+                "\(pressure.label) beside its badge would read the severity word twice"
+            )
+        }
+    }
+
+    /// Machine health and the other rows keep their badge: their values are not severity
+    /// words, so nothing is repeated.
+    func testValuesThatAreNotSeverityWordsKeepTheirBadge() {
+        XCTAssertFalse(MachineContextPanel.valueStatesSeverity("Degraded", severity: .warning))
+        XCTAssertFalse(MachineContextPanel.valueStatesSeverity("Nominal", severity: .calm))
+        XCTAssertFalse(MachineContextPanel.valueStatesSeverity("94% used", severity: .critical))
+        XCTAssertFalse(MachineContextPanel.valueStatesSeverity("—", severity: .calm))
+        // Not the same severity: the word still has to be shown.
+        XCTAssertFalse(MachineContextPanel.valueStatesSeverity("Warning", severity: .critical))
+    }
 }
