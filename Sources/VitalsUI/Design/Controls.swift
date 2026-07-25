@@ -25,13 +25,13 @@ public enum ControlRole {
 public enum ControlMetrics {
     /// Minimum hit target. Comfortably above the 20pt macOS controls are usually drawn at,
     /// because these sit in a dense instrument surface where a near-miss is annoying.
-    public static let minimumHitHeight: CGFloat = 24
-    public static let minimumIconHitSize: CGFloat = 26
+    public static let minimumHitHeight: CGFloat = 30
+    public static let minimumIconHitSize: CGFloat = 30
     public static let corner: CGFloat = 6
-    public static let horizontalPadding: CGFloat = 10
-    public static let iconSize: CGFloat = 11
+    public static let horizontalPadding: CGFloat = 12
+    public static let iconSize: CGFloat = 13
     /// Gap between an icon and its label, everywhere one appears.
-    public static let iconLabelGap: CGFloat = 5
+    public static let iconLabelGap: CGFloat = 7
 }
 
 /// The product's button style.
@@ -73,9 +73,9 @@ public struct VitalsButtonStyle: ButtonStyle {
 
     private var labelFont: Font {
         switch role {
-        case .primary, .secondary: VitalsTheme.text(12, weight: .medium)
-        case .quiet: VitalsTheme.text(11, weight: .medium)
-        case .icon: .system(size: ControlMetrics.iconSize, weight: .semibold)
+        case .primary, .secondary: VitalsTheme.text(14, weight: .medium)
+        case .quiet: VitalsTheme.text(13)
+        case .icon: .system(size: ControlMetrics.iconSize, weight: .medium)
         }
     }
 

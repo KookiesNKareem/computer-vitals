@@ -59,7 +59,17 @@ struct Card<Content: View>: View {
         content
             .padding(VitalsTheme.Spacing.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.panelRaised, in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.cardCorner))
+            .background(
+                palette.panelRaised.opacity(0.42),
+                in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.cardCorner)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: VitalsTheme.Layout.cardCorner)
+                    .strokeBorder(
+                        palette.hairline.opacity(0.7),
+                        lineWidth: palette.hairlineWidth
+                    )
+            )
     }
 }
 
@@ -206,12 +216,12 @@ struct QuietNote: View {
         HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
             if let symbol = symbolOverride ?? (style.showsSymbol ? style.symbolName : nil) {
                 Image(systemName: symbol)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: VitalsTheme.FontSize.caption, weight: .medium))
                     .foregroundStyle(severity == .calm ? palette.ink3 : style.tint)
                     .accessibilityHidden(true)
             }
             Text(text)
-                .font(VitalsTheme.text(11))
+                .font(VitalsTheme.text(VitalsTheme.FontSize.body))
                 .foregroundStyle(severity == .calm ? palette.ink3 : style.tint)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -227,7 +237,7 @@ struct ValueWithUnit: View {
     let unit: String?
     var size: CGFloat = VitalsTheme.FontSize.rowValue
     var severity: Severity = .calm
-    var weight: Font.Weight = .semibold
+    var weight: Font.Weight = .medium
 
     @Environment(\.vitalsPalette) private var palette
 
@@ -288,11 +298,11 @@ struct SeverityBadge: View {
         HStack(spacing: ControlMetrics.iconLabelGap) {
             if let symbol = style.symbolName, style.showsSymbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: VitalsTheme.FontSize.caption, weight: .medium))
                     .accessibilityHidden(true)
             }
             Text(text.uppercased())
-                .font(VitalsTheme.label(9))
+                .font(VitalsTheme.label(VitalsTheme.FontSize.caption))
                 .tracking(VitalsTheme.Tracking.label)
         }
         .foregroundStyle(style.tint)

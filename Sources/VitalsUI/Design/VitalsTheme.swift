@@ -5,9 +5,9 @@ import SwiftUI
 /// Colour lives in `VitalsPalette` and severity in `Severity`; this holds everything that
 /// does not change with the reader's contrast setting.
 ///
-/// The genre is dark industrial instrumentation: monospaced numerals so digits align and
-/// never reflow, uppercase tracked micro-labels, one accent hue doing the work. The
-/// identity is original - our own type scale, spacing, and component structure.
+/// The genre is quiet modern instrumentation: monospaced numerals so digits align and
+/// never reflow, lightly tracked labels, hairline structure, and enough whitespace that
+/// the live values remain readable without becoming visually heavy.
 public enum VitalsTheme {
 
     // MARK: - Type
@@ -16,12 +16,12 @@ public enum VitalsTheme {
     // seconds cannot make the layout jump; prose is always the system face.
 
     /// A measured value.
-    public static func number(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
+    public static func number(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
 
     /// An uppercase tracked micro-label.
-    public static func label(_ size: CGFloat = 10, weight: Font.Weight = .semibold) -> Font {
+    public static func label(_ size: CGFloat = FontSize.micro, weight: Font.Weight = .medium) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
 
@@ -33,19 +33,19 @@ public enum VitalsTheme {
     /// The type scale, named so a call site says what a size *is* rather than a number.
     public enum FontSize {
         /// Panel titles and micro-labels.
-        public static let micro: CGFloat = 10
+        public static let micro: CGFloat = 12
         /// Captions and supporting detail.
-        public static let caption: CGFloat = 10
+        public static let caption: CGFloat = 12
         /// Secondary prose and table cells.
-        public static let body: CGFloat = 12
+        public static let body: CGFloat = 14
         /// A card's own title.
-        public static let cardTitle: CGFloat = 15
+        public static let cardTitle: CGFloat = 18
         /// A row's measured value.
-        public static let rowValue: CGFloat = 13
+        public static let rowValue: CGFloat = 17
         /// A system reading's headline number.
-        public static let metric: CGFloat = 20
+        public static let metric: CGFloat = 25
         /// The number inside a ring gauge.
-        public static let gauge: CGFloat = 19
+        public static let gauge: CGFloat = 23
     }
 
     /// Letter spacing for the uppercase labels, in one place so it is uniform.
@@ -62,19 +62,19 @@ public enum VitalsTheme {
 
     public enum Spacing {
         /// Between a label and the value it describes.
-        public static let hairline: CGFloat = 2
+        public static let hairline: CGFloat = 4
         /// Within a row.
-        public static let tight: CGFloat = 5
+        public static let tight: CGFloat = 8
         /// Between rows inside a card.
-        public static let row: CGFloat = 9
+        public static let row: CGFloat = 13
         /// Between elements inside a panel.
-        public static let element: CGFloat = 12
+        public static let element: CGFloat = 18
         /// Between panels.
-        public static let panel: CGFloat = 14
+        public static let panel: CGFloat = 20
         /// Panel interior padding.
-        public static let panelPadding: CGFloat = 14
+        public static let panelPadding: CGFloat = 20
         /// Card interior padding, one step in from the panel.
-        public static let cardPadding: CGFloat = 11
+        public static let cardPadding: CGFloat = 17
     }
 
     // MARK: - Layout
@@ -99,9 +99,9 @@ public enum VitalsTheme {
 
         /// Corner radii, nested one step in at each level so a card inside a panel does not
         /// look like it has the same radius by accident.
-        public static let panelCorner: CGFloat = 10
-        public static let cardCorner: CGFloat = 8
-        public static let insetCorner: CGFloat = 7
+        public static let panelCorner: CGFloat = 9
+        public static let cardCorner: CGFloat = 7
+        public static let insetCorner: CGFloat = 6
 
         /// Numeric column widths, so the CPU and footprint columns line up between the daily
         /// window and diagnostics.
@@ -112,9 +112,9 @@ public enum VitalsTheme {
         public static let growthColumnWidth: CGFloat = 18
 
         /// The ring gauge.
-        public static let gaugeDiameter: CGFloat = 62
-        public static let gaugeLineWidth: CGFloat = 5
+        public static let gaugeDiameter: CGFloat = 72
+        public static let gaugeLineWidth: CGFloat = 4
         /// Rail thickness, identical for quota and system readings.
-        public static let railHeight: CGFloat = 4
+        public static let railHeight: CGFloat = 3
     }
 }

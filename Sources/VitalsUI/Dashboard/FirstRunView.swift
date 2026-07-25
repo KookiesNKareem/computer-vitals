@@ -101,7 +101,7 @@ struct FutureProvidersNote: View {
             HStack(spacing: VitalsTheme.Spacing.row) {
                 ForEach(QuotaProvider.futureProviders) { provider in
                     Text(provider.defaultLabel)
-                        .font(VitalsTheme.text(11))
+                        .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
                         .foregroundStyle(palette.ink4)
                         .padding(.horizontal, VitalsTheme.Spacing.row)
                         .padding(.vertical, 4)

@@ -152,7 +152,7 @@ struct DashboardHeader: View {
             VitalsMark()
             if !isCompact {
                 Text("Computer Vitals")
-                    .font(VitalsTheme.text(13, weight: .semibold))
+                    .font(VitalsTheme.text(16, weight: .medium))
                     .foregroundStyle(palette.ink)
                     .tracking(0.3)
             }
@@ -183,11 +183,11 @@ struct FreshnessReadout: View {
         HStack(spacing: ControlMetrics.iconLabelGap) {
             if style.showsSymbol {
                 Image(systemName: "clock.badge.exclamationmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: VitalsTheme.FontSize.caption, weight: .medium))
                     .accessibilityHidden(true)
             }
             Text(isCompact ? compactText : freshness.summary)
-                .font(VitalsTheme.label(9))
+                .font(VitalsTheme.label(VitalsTheme.FontSize.caption))
                 .tracking(0.6)
                 .monospacedDigit()
         }
@@ -217,10 +217,10 @@ struct RefreshButton: View {
         } label: {
             HStack(spacing: ControlMetrics.iconLabelGap) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: ControlMetrics.iconSize, weight: .semibold))
+                    .font(.system(size: ControlMetrics.iconSize, weight: .medium))
                 if !model.manualRefreshAvailable, model.manualRefreshCountdown > 0 {
                     Text("\(model.manualRefreshCountdown)s")
-                        .font(VitalsTheme.number(10))
+                        .font(VitalsTheme.number(VitalsTheme.FontSize.caption))
                         .monospacedDigit()
                 }
             }
@@ -248,7 +248,7 @@ struct RefreshButton: View {
 
 /// The wordmark glyph: an original mark, the same pulse trace as the application icon.
 struct VitalsMark: View {
-    var size: CGFloat = 16
+    var size: CGFloat = 19
 
     @Environment(\.vitalsPalette) private var palette
 

@@ -206,6 +206,25 @@ screen. A utility launched from Spotlight has to produce a window.
 The shipped window is the dashboard: a quota column and a system-health column, and nothing else.
 Two built surfaces sit behind that line, retained but unreachable.
 
+### Retirement record
+
+Before the surfaces were disconnected, every end-user route to diagnostics was reproduced
+against the parent of the retirement commit and recorded here:
+
+| Route | Former behaviour |
+|---|---|
+| Dashboard header | The diagnostics icon called `openWindow` with the diagnostics scene identifier. |
+| "What's using this Mac" panel | Its **Details** button called the same `openWindow` route. |
+| Window menu | Declaring `Window("Diagnostics", …)` automatically exposed the scene as a window command. |
+| Command-D | The diagnostics `Window` scene owned this keyboard shortcut. |
+| Restoration | The declared scene gave Cocoa a diagnostics restoration entry; a previously open diagnostics window could return as part of scene restoration. |
+| Reopen / second launch | If diagnostics was already the only main window, the generic reopen delegate could keep or bring that candidate forward. It did not create diagnostics from a dashboard-only state, but it could re-expose an existing diagnostics candidate. |
+
+The dashboard controls and both of their help strings were removed, and the diagnostics
+`Window` declaration was removed rather than merely hidden. With only the dashboard `Window`
+scene left, the menu, shortcut, restoration, and reopen routes have no diagnostics window to
+target. Stale Cocoa window state is also rejected by `VitalsAppDelegate`.
+
 ### The dormant diagnostics view
 
 `Sources/VitalsUI/Diagnostics/DiagnosticsView.swift` is **not part of the shipped app**.

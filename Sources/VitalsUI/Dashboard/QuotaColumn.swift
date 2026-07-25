@@ -278,11 +278,11 @@ struct ProviderCard: View {
                     )
                     VStack(spacing: -1) {
                         Text("\(headline.percentRemaining)")
-                            .font(VitalsTheme.number(VitalsTheme.FontSize.gauge, weight: .semibold))
+                            .font(VitalsTheme.number(VitalsTheme.FontSize.gauge, weight: .medium))
                             .foregroundStyle(palette.ink)
                             .monospacedDigit()
                         Text("LEFT")
-                            .font(VitalsTheme.label(7))
+                            .font(VitalsTheme.label(9))
                             .tracking(1)
                             .foregroundStyle(palette.ink3)
                     }
@@ -291,11 +291,11 @@ struct ProviderCard: View {
             VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.tight) {
                     Text(provider.label)
-                        .font(VitalsTheme.text(VitalsTheme.FontSize.cardTitle, weight: .semibold))
+                        .font(VitalsTheme.text(VitalsTheme.FontSize.cardTitle, weight: .medium))
                         .foregroundStyle(palette.ink)
                     if let plan = provider.plan {
                         Text(plan)
-                            .font(VitalsTheme.label(9))
+                            .font(VitalsTheme.label(VitalsTheme.FontSize.micro))
                             .tracking(VitalsTheme.Tracking.tight)
                             .foregroundStyle(palette.ink3)
                     }
@@ -342,7 +342,7 @@ struct QuotaWindowRow: View {
             HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.row) {
                 VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                     Text(window.label)
-                        .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .medium))
+                        .font(VitalsTheme.text(VitalsTheme.FontSize.body))
                         .foregroundStyle(palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     // A percentage without a reset time is not a decision, so the two always
@@ -363,7 +363,7 @@ struct QuotaWindowRow: View {
                     ValueWithUnit(
                         value: "\(window.percentRemaining)%",
                         unit: "left",
-                        size: 14,
+                        size: VitalsTheme.FontSize.rowValue,
                         severity: severity
                     )
                 }
@@ -404,7 +404,7 @@ struct CreditsRow: View {
         HStack(alignment: .firstTextBaseline, spacing: VitalsTheme.Spacing.row) {
             VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 Text("Credits")
-                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .medium))
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.body))
                     .foregroundStyle(palette.ink2)
                 Text("pay-as-you-go balance")
                     .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
@@ -416,7 +416,7 @@ struct CreditsRow: View {
             ValueWithUnit(
                 value: value,
                 unit: credits.isUnlimited ? nil : credits.unit,
-                size: 14
+                size: VitalsTheme.FontSize.rowValue
             )
         }
         .accessibilityElement(children: .ignore)

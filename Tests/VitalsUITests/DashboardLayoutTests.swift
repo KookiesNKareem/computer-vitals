@@ -96,4 +96,19 @@ final class DashboardLayoutTests: XCTestCase {
             "the two fractions must account for the whole available width"
         )
     }
+
+    /// The simplified dashboard earns its larger window through real content scale and
+    /// whitespace, not by surrounding the old compact components with empty space.
+    func testTheDashboardScaleRemainsReadableAndSpacious() {
+        XCTAssertGreaterThanOrEqual(VitalsTheme.FontSize.micro, 12)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.FontSize.caption, 12)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.FontSize.body, 14)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.FontSize.rowValue, 17)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.FontSize.metric, 24)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.Spacing.row, 12)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.Spacing.element, 18)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.Spacing.panelPadding, 20)
+        XCTAssertGreaterThanOrEqual(VitalsTheme.Spacing.cardPadding, 16)
+        XCTAssertGreaterThanOrEqual(ControlMetrics.minimumHitHeight, 30)
+    }
 }

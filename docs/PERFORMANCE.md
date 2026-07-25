@@ -95,9 +95,10 @@ Three real optimisations were made while chasing it, and each is worth keeping r
 2. **Each group's history window is walked once per pass**, as a slice, instead of being filtered
    into a fresh array three times.
 3. **The sorted process list is cached per sample** instead of re-sorting several hundred groups
-   on every layout pass, and the quota, system, and assessment modules are published separately
-   so a system tick no longer invalidates the quota column - which is the largest subtree on
-   screen and changes once every five minutes.
+   on every layout pass. That presentation path is dormant in the current app but retained for a
+   possible return. The quota, system, and assessment modules are also published separately, so a
+   system tick does not invalidate the quota column - the largest shipped subtree, which changes
+   once every five minutes.
 
 Together these cut the test suite's runtime by more than half, which is independent confirmation
 they were real. They did not bring idle CPU under 1%, because the remaining cost is inherent to
