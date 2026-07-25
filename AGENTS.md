@@ -38,6 +38,8 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
   enumeration, grouping, history, and S1-S4, and takes uptime from the monotonic clock rather
   than from the process reading. This is what put idle CPU under its budget. Do not reconnect it
   without a surface to justify it; `DormantProcessSamplingTests` guards both directions.
+  `vitals-probe processes` and `watch` opt in explicitly so they still read a real machine;
+  `sample-cost` and the app keep the dormant default.
 - **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
   both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
   guards this - a background utility that jumps in front of the reader is a defect.

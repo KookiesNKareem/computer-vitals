@@ -61,6 +61,20 @@ final class DormantProcessSamplingTests: XCTestCase {
         XCTAssertEqual(survey?.groups.isEmpty, false)
     }
 
+    /// `vitals-probe processes` and `watch` build their sampler with the flag set, because a
+    /// diagnostic tool that reports an empty machine measures nothing. This is the contract
+    /// those two call sites depend on: an explicit opt-in reads real processes on the same
+    /// machine where the shipped default reads none.
+    func testExplicitOptInEnumeratesWhereTheShippedDefaultDoesNot() async {
+        let reconnected = await SystemSampler(samplesProcesses: true).sample(now: Date())
+        let shipped = await SystemSampler().sample(now: Date())
+
+        XCTAssertGreaterThan(reconnected.metrics.processes.totalProcessCount, 0)
+        XCTAssertEqual(reconnected.metrics.processes.groups.isEmpty, false)
+        XCTAssertEqual(shipped.metrics.processes.totalProcessCount, 0)
+        XCTAssertEqual(shipped.metrics.processes.groups.isEmpty, true)
+    }
+
     /// Uptime and network rates were measured against the process reading's clock, so
     /// skipping the enumeration must not take uptime with it.
     func testUptimeSurvivesTheDisconnectedEnumeration() async {

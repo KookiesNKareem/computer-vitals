@@ -62,6 +62,12 @@ swift run vitals-probe processes --memory
 swift run vitals-probe quota             # real tool, real windows, real wording
 ```
 
+`processes` and `watch` turn process sampling back on explicitly, because the shipped app leaves
+it disconnected - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
+That is what keeps their output a real reading of this machine rather than an empty table.
+`sample-cost` deliberately keeps the shipped default, so the cost it reports is the cost the app
+actually pays.
+
 ### Suspicion model observation
 
 ```bash

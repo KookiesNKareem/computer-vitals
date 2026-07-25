@@ -152,6 +152,8 @@ and still cleared.
 
 Alongside the deterministic tests, `vitals-probe watch` runs the real engine against the real
 machine and reports every label it produces.
+The probe opts into process sampling explicitly, so it still observes the engine even though
+the shipped app's ticks no longer evaluate it - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
 See [PERFORMANCE.md](PERFORMANCE.md#suspicion-model-observation) for the recorded runs.
 
 ## If you think a label is wrong
@@ -162,7 +164,12 @@ Both surfaces that displayed them - the dashboard's suspicion banner inside `Pro
 the full evidence list in `DiagnosticsView` - are dormant. See
 [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
 
-The engine itself is unchanged and still evaluated on every sample. Every label still carries
+The engine itself is unchanged, but it is no longer evaluated on ordinary samples: with no
+surface to read a verdict, a shipped tick skips group history and S1-S4 entirely.
+It is preserved and still exercised - by the false-positive corpus, and by `vitals-probe watch`,
+which reconnects process sampling explicitly so a live run still measures the real engine
+against the real machine.
+Every label still carries
 its firing signals with measured values and its observation window, and `SuspicionReport` still
 records the largest groups that were considered and cleared with the reason each signal failed.
 That is asserted by the false-positive corpus in `SuspicionLevelTests`, so the model's reasoning

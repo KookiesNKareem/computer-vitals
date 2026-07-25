@@ -186,6 +186,9 @@ vitals-probe watch --minutes 7
 ```
 
 Runs the real engine against the real machine and reports every label it produces, with evidence.
+The probe reconnects process sampling explicitly for this command, so the run still exercises the
+engine that ordinary shipped ticks now skip; `sample-cost` above keeps the shipped default for the
+opposite reason.
 
 Two seven-minute runs, both under ordinary working load with a browser, editors, a virtual
 machine, and a container runtime active.
@@ -210,7 +213,8 @@ gate; this live run is the check that the corpus resembles reality.
 Both figures were measured while suspicion still ran on every tick. The shipped app no longer
 evaluates it at all - the surfaces that displayed verdicts are dormant, so no label of any kind
 can reach a user today. The corpus still runs in the test suite, so the guarantee stays honest
-for whenever the surface returns; the live run would have to be repeated at that point.
+for whenever the surface returns, and `watch` can still reproduce the live run on demand because
+it reconnects process sampling itself; it would be repeated at that point.
 
 ## Notes on measuring this yourself
 

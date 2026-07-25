@@ -256,6 +256,7 @@ It is no longer evaluated on ordinary samples, because nothing can display the r
 `ProcessAnalysis.participatesInSampling` is the single switch: while it is false, a pass skips process enumeration, grouping, history recording, and the S1-S4 evaluation entirely, and uptime is read straight from the monotonic clock instead of from the process reading.
 That is what brought idle CPU under its budget - the dormant work was roughly 25x the cost of everything the dashboard actually displays; see [PERFORMANCE.md](PERFORMANCE.md).
 Turning it back on restores the full pass, and `DormantProcessSamplingTests` proves both directions: an ordinary sample enumerates nothing, and the preserved implementation still groups a real machine when reconnected.
+`vitals-probe processes` and `vitals-probe watch` are the reconnected callers: they pass the flag explicitly so the tool this project uses to check a sampler against reality keeps reading a real machine, while `sample-cost` and the app itself stay on the dormant default.
 
 Where the rest of `docs/` describes "the diagnostics window" or the process panel, read it as a description of these dormant surfaces rather than of current product behaviour.
 `VitalsScenesTests` fails if either is wired back into the dashboard or the scene graph without that being a deliberate decision.
