@@ -316,12 +316,22 @@ public struct SuspicionEvaluator: Sendable {
                 )
             )
         }
-        var reasons: [String] = []
-        reasons.append(inTopCPU ? "top by CPU" : "not top by CPU")
-        reasons.append(inTopGrowth ? "top by footprint growth" : "not top by footprint growth")
         _ = samples
+        if !inTopCPU && !inTopGrowth {
+            return .didNotFire(
+                SignalMiss(
+                    signal: .multipleSymptoms,
+                    detail: "neither among the busiest by CPU nor the fastest-growing in this window"
+                )
+            )
+        }
+        let present = inTopCPU ? "among the busiest by CPU" : "among the fastest-growing"
+        let absent = inTopCPU ? "not among the fastest-growing" : "not among the busiest by CPU"
         return .didNotFire(
-            SignalMiss(signal: .multipleSymptoms, detail: "\(reasons.joined(separator: ", ")) - one list alone is ordinary")
+            SignalMiss(
+                signal: .multipleSymptoms,
+                detail: "\(present) but \(absent) - one list alone is ordinary"
+            )
         )
     }
 }
@@ -346,16 +356,20 @@ struct RankingContext: Sendable {
             growthByGroup[group.groupID] = last.footprint - first.footprint
         }
 
+        // Eligibility before ranking, in both lists.
+        //
+        // A ranking of idle groups is not a ranking of symptoms. Filtering by a magnitude
+        // floor *before* taking the top N is what stops the three least-idle groups on a
+        // calm machine from satisfying half of S4 - measured on a healthy machine, the
+        // unfloored version produced a label every few seconds during ordinary browsing.
         topByCPU = Set(
-            groups.sorted { $0.cpuPercent > $1.cpuPercent }
+            groups.filter { $0.cpuPercent >= thresholds.rankingCPUFloor }
+                .sorted { $0.cpuPercent > $1.cpuPercent }
                 .prefix(thresholds.rankingDepth)
-                // A ranking of idle groups is not a symptom. Without this, the top three of a
-                // completely quiet machine would satisfy half of S4.
-                .filter { $0.cpuPercent > 0 }
                 .map(\.groupID)
         )
         topByGrowth = Set(
-            growthByGroup.filter { $0.value > .zero }
+            growthByGroup.filter { $0.value >= thresholds.rankingGrowthFloor }
                 .sorted { $0.value > $1.value }
                 .prefix(thresholds.rankingDepth)
                 .map(\.key)

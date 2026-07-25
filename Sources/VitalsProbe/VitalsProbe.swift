@@ -91,12 +91,16 @@ struct VitalsProbe {
 
         heading("SYSTEM")
         print("  machine        \(metrics.topology.brand) · \(metrics.topology.coreSummary)")
-        print(
-            String(
-                format: "  cpu            %.1f%% busy (user %.1f, system %.1f)",
-                metrics.cpu.busyPercent, metrics.cpu.userPercent, metrics.cpu.systemPercent
+        if let busy = metrics.cpu.busyPercent {
+            print(
+                String(
+                    format: "  cpu            %.1f%% busy (user %.1f, system %.1f)",
+                    busy, metrics.cpu.userPercent ?? 0, metrics.cpu.systemPercent ?? 0
+                )
             )
-        )
+        } else {
+            print("  cpu            measuring… (utilisation needs two samples)")
+        }
         print(
             String(
                 format: "  load           %.2f · %.2f · %.2f",
@@ -312,7 +316,7 @@ struct VitalsProbe {
             history.record(
                 groups: metrics.processes.groups,
                 machine: MachineConditionSample(
-                    cpuBusyPercent: metrics.cpu.busyPercent,
+                    cpuBusyPercent: metrics.cpu.busyPercent ?? 0,
                     pressure: metrics.memory.pressure,
                     swapUsed: metrics.memory.swapUsed
                 ),

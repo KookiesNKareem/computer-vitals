@@ -36,6 +36,17 @@ public struct SuspicionThresholds: Sendable {
 
     // S4 - multiple symptoms.
     public var rankingDepth: Int
+    /// Minimum group CPU to be *eligible* for the CPU ranking, as share of one core.
+    ///
+    /// Without a floor, "top 3 by CPU" is satisfied by the three least idle groups on a
+    /// completely calm machine. A ranking has to be a ranking of symptoms to mean
+    /// anything, so a group must be materially busy before its position counts.
+    public var rankingCPUFloor: Double
+    /// Minimum window growth to be eligible for the growth ranking.
+    ///
+    /// Same reasoning: a browser whose footprint wandered by thirty megabytes is not
+    /// exhibiting a symptom, however it happens to rank.
+    public var rankingGrowthFloor: ByteCount
     /// Share of the window's swap growth a group's own footprint growth must account
     /// for.
     public var swapAttributionFraction: Double
@@ -60,6 +71,8 @@ public struct SuspicionThresholds: Sendable {
         swapGrowthThreshold: .megabytes(250),
         onsetCorrelationWindow: 60,
         rankingDepth: 3,
+        rankingCPUFloor: 50,
+        rankingGrowthFloor: .megabytes(250),
         swapAttributionFraction: 0.40,
         machineBusyPercent: 70,
         recentSwapGrowthThreshold: .megabytes(1),

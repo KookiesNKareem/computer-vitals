@@ -72,10 +72,11 @@ public actor SystemSampler {
         // CPU: cumulative counters, so the percentage is a delta. Nil on the very
         // first pass, which reads as 0 busy until the second tick lands 2s later.
         let ticks = cpuSampler.readTicks()
-        var busy = 0.0
-        var user = 0.0
-        var system = 0.0
-        if let ticks, let previousTicks, let percentages = CPUSampler.percentages(previous: previousTicks, current: ticks) {
+        var busy: Double?
+        var user: Double?
+        var system: Double?
+        if let ticks, let previousTicks,
+           let percentages = CPUSampler.percentages(previous: previousTicks, current: ticks) {
             busy = percentages.busy
             user = percentages.user
             system = percentages.system

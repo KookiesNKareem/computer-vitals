@@ -80,7 +80,7 @@ public struct Freshness: Sendable, Equatable {
         return parts.joined(separator: ", ")
     }
 
-    static func relative(_ interval: TimeInterval) -> String {
+    public static func relative(_ interval: TimeInterval) -> String {
         let seconds = Int(max(0, interval.rounded()))
         if seconds < 60 { return "\(seconds)s" }
         if seconds < 3600 { return "\(seconds / 60)m" }
@@ -88,7 +88,7 @@ public struct Freshness: Sendable, Equatable {
         return "\(seconds / 86400)d"
     }
 
-    static func spoken(_ interval: TimeInterval) -> String {
+    public static func spoken(_ interval: TimeInterval) -> String {
         let seconds = Int(max(0, interval.rounded()))
         if seconds < 60 { return "\(seconds) second\(seconds == 1 ? "" : "s")" }
         if seconds < 3600 {

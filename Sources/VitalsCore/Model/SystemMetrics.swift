@@ -57,18 +57,22 @@ public struct CPUTopology: Equatable, Sendable {
 public struct CPULoad: Equatable, Sendable {
     /// Share of the whole machine that was busy between the last two samples,
     /// 0-100 normalised across every core.
-    public let busyPercent: Double
-    public let userPercent: Double
-    public let systemPercent: Double
+    ///
+    /// Nil until there are two samples to difference, which is the case on the very
+    /// first tick after launch. It renders as "measuring…" rather than 0%, because 0%
+    /// busy is a claim and this is an absence - the same rule the network rate follows.
+    public let busyPercent: Double?
+    public let userPercent: Double?
+    public let systemPercent: Double?
     /// One, five and fifteen minute load averages. Shown next to instantaneous
     /// CPU because the two legitimately disagree: load counts waiting work,
     /// CPU% counts running work.
     public let loadAverage: (one: Double, five: Double, fifteen: Double)
 
     public init(
-        busyPercent: Double,
-        userPercent: Double,
-        systemPercent: Double,
+        busyPercent: Double?,
+        userPercent: Double?,
+        systemPercent: Double?,
         loadAverage: (one: Double, five: Double, fifteen: Double)
     ) {
         self.busyPercent = busyPercent

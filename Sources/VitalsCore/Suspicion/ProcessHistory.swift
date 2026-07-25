@@ -167,8 +167,14 @@ public struct ProcessHistoryStore: Sendable {
             complete = false
         }
 
+        // Coverage, not span. 150 samples two seconds apart span 298 s from first to
+        // last, but each sample stands for the interval it was taken over, so the window
+        // genuinely covers 300 s. Reporting the span would understate the observation by
+        // one interval and read as "4m 58s" for a complete five-minute window.
+        let coverage = samples.isEmpty ? 0 : observed + thresholds.sampleInterval
+
         return ObservationWindow(
-            duration: observed,
+            duration: coverage,
             sampleCount: samples.count,
             expectedSampleCount: expected,
             isComplete: complete

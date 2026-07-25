@@ -1,0 +1,279 @@
+import VitalsCore
+import XCTest
+
+@testable import VitalsUI
+
+/// View-model behaviour.
+///
+/// Driven against a stub quota runner and an in-memory preference store, so none of this
+/// touches the real user's defaults or spawns a subprocess.
+@MainActor
+final class VitalsViewModelTests: XCTestCase {
+
+    private func makeModel(
+        preferences: VitalsPreferences = VitalsPreferences(),
+        quotaOutcome: QuotaRunOutcome = .success(Data(UIFixtures.healthyQuotaJSON.utf8)),
+        clock: SyntheticClock = SyntheticClock()
+    ) -> (VitalsViewModel, InMemoryPreferenceStore) {
+        let store = InMemoryPreferenceStore(preferences)
+        let engine = VitalsEngine(
+            quotaRunner: FixedQuotaRunner(outcome: quotaOutcome),
+            providers: preferences.providersToQuery,
+            clock: clock
+        )
+        return (
+            VitalsViewModel(engine: engine, preferenceStore: store, clock: clock),
+            store
+        )
+    }
+
+    // MARK: - First run
+
+    /// First launch must show setup, because the app has not been told which providers to
+    /// watch yet.
+    func testFirstLaunchShowsSetup() {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: false))
+        XCTAssertTrue(model.isShowingSetup)
+    }
+
+    /// Merely constructing the model, sampling, or refreshing must not silently mark setup
+    /// complete - that would skip the only choice the user is asked to make.
+    func testSetupIsNotCompletedAsASideEffect() async {
+        let (model, store) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: false))
+        await model.refresh()
+        XCTAssertTrue(model.isShowingSetup, "refreshing must not complete setup")
+        XCTAssertFalse(store.load().hasCompletedSetup, "nothing may write hasCompletedSetup but completeSetup()")
+    }
+
+    func testCompletingSetupPersistsAndDismisses() {
+        let (model, store) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: false))
+        model.completeSetup()
+        XCTAssertFalse(model.isShowingSetup)
+        XCTAssertTrue(store.load().hasCompletedSetup)
+    }
+
+    func testCompletedSetupIsRememberedAcrossLaunches() {
+        let store = InMemoryPreferenceStore(VitalsPreferences(hasCompletedSetup: true))
+        let model = VitalsViewModel(
+            engine: VitalsEngine(quotaRunner: FixedQuotaRunner(outcome: .notInstalled)),
+            preferenceStore: store
+        )
+        XCTAssertFalse(model.isShowingSetup)
+    }
+
+    // MARK: - Provider scoping
+
+    /// Only enabled providers may appear as cards, so a disabled provider is absent from
+    /// the window as well as from the query.
+    func testOnlyEnabledProvidersProduceCards() async {
+        let (model, _) = makeModel(
+            preferences: VitalsPreferences(enabledProviders: [.claude], hasCompletedSetup: true)
+        )
+        await model.refresh()
+        XCTAssertEqual(model.providerCards.map(\.provider), [.claude])
+    }
+
+    func testDisabledFutureProvidersAreNeverQueryable() {
+        var preferences = VitalsPreferences(hasCompletedSetup: true)
+        // Even a preference file that somehow contained a future provider must not produce
+        // a query for it.
+        preferences.enabledProviders = [.claude, .codex, .grok, .kimi]
+        XCTAssertEqual(preferences.providersToQuery, [.claude, .codex])
+    }
+
+    func testProviderCardsFollowTheConfiguredOrderNotTheToolOrder() async {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        await model.refresh()
+        XCTAssertEqual(model.providerCards.map(\.provider), [.claude, .codex])
+    }
+
+    // MARK: - Degradation reaches the view model honestly
+
+    func testMissingQuotaToolLeavesSystemReadingsIntact() async {
+        let (model, _) = makeModel(quotaOutcome: .notInstalled)
+        await model.refresh()
+
+        XCTAssertEqual(model.vitals.quota.status, .unavailable(.toolMissing))
+        XCTAssertTrue(model.providerCards.isEmpty)
+        // The whole point of the module boundary: one failure does not cascade.
+        XCTAssertNotNil(model.systemMetrics, "system readings must survive a missing quota tool")
+        XCTAssertEqual(model.vitals.system.status, .fresh)
+    }
+
+    func testStaleQuotaIsReportedAsStaleInTheFreshnessReadout() async {
+        let clock = SyntheticClock()
+        let store = InMemoryPreferenceStore(VitalsPreferences(hasCompletedSetup: true))
+        let runner = SequencedQuotaRunner(
+            outcomes: [.success(Data(UIFixtures.healthyQuotaJSON.utf8)), .timedOut]
+        )
+        let model = VitalsViewModel(
+            engine: VitalsEngine(quotaRunner: runner, clock: clock),
+            preferenceStore: store,
+            clock: clock
+        )
+
+        await model.refresh()
+        XCTAssertFalse(model.freshness.quotaStale)
+        XCTAssertFalse(model.freshness.isDegraded)
+
+        clock.advance(by: 60)
+        await model.refresh()
+
+        XCTAssertTrue(model.freshness.quotaStale, "a retained value must be marked, not presented as live")
+        XCTAssertTrue(model.freshness.isDegraded)
+        XCTAssertEqual(model.vitals.quota.value?.providers.count, 2, "the last good value survives")
+    }
+
+    func testFreshnessSummaryNamesTheAgeOfEachModule() async {
+        let clock = SyntheticClock()
+        let (model, _) = makeModel(clock: clock)
+        await model.refresh()
+        clock.advance(by: 125)
+
+        let freshness = Freshness(systemAge: 125, quotaAge: 125, systemStale: false, quotaStale: false)
+        XCTAssertEqual(freshness.summary, "Updated 2m ago · quota 2m ago")
+        XCTAssertTrue(freshness.accessibilitySummary.contains("2 minutes"))
+        _ = model
+    }
+
+    // MARK: - Process presentation
+
+    func testProcessGroupsFollowTheSelectedSortOrder() async {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        await model.refresh()
+
+        model.preferences.processSortOrder = .cpu
+        let byCPU = model.processGroups()
+        for index in 1..<max(1, byCPU.count) {
+            XCTAssertGreaterThanOrEqual(byCPU[index - 1].cpuPercent, byCPU[index].cpuPercent)
+        }
+
+        model.preferences.processSortOrder = .memory
+        let byMemory = model.processGroups()
+        for index in 1..<max(1, byMemory.count) {
+            XCTAssertGreaterThanOrEqual(byMemory[index - 1].footprint, byMemory[index].footprint)
+        }
+    }
+
+    func testProcessGroupLimitIsRespected() async {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        await model.refresh()
+        XCTAssertLessThanOrEqual(model.processGroups(limit: 4).count, 4)
+    }
+
+    /// A freshly launched app has not observed a full window, so it must offer no verdict.
+    func testNoSuspicionHeadlineBeforeAFullWindowHasBeenObserved() async {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        await model.refresh()
+        XCTAssertNil(model.headlineSuspicion, "one sample cannot support an assessment")
+        XCTAssertFalse(model.suspicionReport.window.isComplete)
+    }
+
+    // MARK: - Manual refresh discipline
+
+    func testManualRefreshIsFlooredAndReportsTheCountdown() async throws {
+        let clock = SyntheticClock()
+        let (model, _) = makeModel(clock: clock)
+
+        await model.refresh()
+        let firstSampledAt = try XCTUnwrap(model.vitals.quota.sampledAt)
+
+        // Inside the floor: the control reports the wait rather than silently doing nothing,
+        // and the quota timestamp does not move because no refresh happened.
+        clock.advance(by: 5)
+        await model.refresh()
+        XCTAssertFalse(model.manualRefreshAvailable)
+        XCTAssertEqual(model.manualRefreshCountdown, Int(QuotaService.manualFloor) - 5)
+        XCTAssertEqual(model.vitals.quota.sampledAt, firstSampledAt)
+
+        // Past the floor the control reopens.
+        clock.advance(by: QuotaService.manualFloor)
+        XCTAssertTrue(model.manualRefreshAvailable == false, "state is stale until the next refresh recomputes it")
+        await model.refresh()
+        XCTAssertNotEqual(
+            model.vitals.quota.sampledAt, firstSampledAt,
+            "once the floor has elapsed the refresh must actually happen"
+        )
+        // Immediately after a successful refresh the floor is in force again, which is the
+        // point of it.
+        XCTAssertFalse(model.manualRefreshAvailable)
+        XCTAssertGreaterThan(model.manualRefreshCountdown, 0)
+    }
+
+    func testPreferenceChangesArePersisted() {
+        let (model, store) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        model.preferences.rollUpHelpers = false
+        XCTAssertFalse(store.load().rollUpHelpers)
+
+        model.preferences.processSortOrder = .memory
+        XCTAssertEqual(store.load().processSortOrder, .memory)
+    }
+
+    // MARK: - Disk
+
+    /// Disk earns a daily row only when it is genuinely urgent.
+    func testDiskOnlyReachesTheDailyWindowWhenCritical() async {
+        let (model, _) = makeModel(preferences: VitalsPreferences(hasCompletedSetup: true))
+        await model.refresh()
+        // This machine is not full, so no alert row. If it ever were, the row would appear -
+        // that branch is covered by DiskCapacity.isCritical in the core tests.
+        if let disk = model.systemMetrics?.disk, !disk.isCritical {
+            XCTAssertNil(model.criticalDisk)
+        }
+    }
+}
+
+// MARK: - Test doubles
+
+/// Always returns the same outcome.
+private struct FixedQuotaRunner: QuotaRunning {
+    let timeout: TimeInterval = 4
+    let outcome: QuotaRunOutcome
+    func run(providers: [QuotaProvider]) async -> QuotaRunOutcome { outcome }
+}
+
+/// Returns each outcome in turn, repeating the last.
+private actor SequencedQuotaRunner: QuotaRunning {
+    nonisolated let timeout: TimeInterval = 4
+    private var outcomes: [QuotaRunOutcome]
+
+    init(outcomes: [QuotaRunOutcome]) {
+        self.outcomes = outcomes
+    }
+
+    func run(providers: [QuotaProvider]) async -> QuotaRunOutcome {
+        outcomes.count > 1 ? outcomes.removeFirst() : (outcomes.first ?? .notInstalled)
+    }
+}
+
+/// Deterministic quota output for view-level tests. Synthetic values, real schema.
+enum UIFixtures {
+    static let healthyQuotaJSON = """
+        {
+          "schemaVersion": 2,
+          "providers": [
+            {
+              "provider": "claude",
+              "label": "Claude",
+              "plan": "testplan",
+              "windows": [
+                { "id": "seven_day", "label": "week", "kind": "weekly", "percentRemaining": 30,
+                  "resetsAt": "2027-01-17T02:00:00.000000+00:00" }
+              ],
+              "state": { "status": "fresh", "stale": false }
+            },
+            {
+              "provider": "codex",
+              "label": "Codex",
+              "plan": "testplan",
+              "windows": [
+                { "id": "weekly", "label": "week", "kind": "weekly", "percentRemaining": 65,
+                  "resetsAt": "2027-01-21T13:00:00.000Z" }
+              ],
+              "credits": { "remaining": 0, "unlimited": false, "unit": "credits" },
+              "state": { "status": "fresh", "stale": false }
+            }
+          ]
+        }
+        """
+}

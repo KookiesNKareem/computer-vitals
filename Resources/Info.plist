@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Computer Vitals</string>
+	<key>CFBundleDisplayName</key>
+	<string>Computer Vitals</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.josephchen.ComputerVitals</string>
+	<key>CFBundleExecutable</key>
+	<string>ComputerVitals</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- A regular windowed application: it appears in the Dock and in Spotlight,
+	     which is the launch experience v1 was scoped to. -->
+	<key>LSUIElement</key>
+	<false/>
+	<!-- Dark by construction. The interface is a single dark industrial surface, so a
+	     light titlebar above it would be the only unstyled element on screen. -->
+	<key>NSRequiresAquaSystemAppearance</key>
+	<false/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Computer Vitals. Local-only, read-only. No telemetry.</string>
+</dict>
+</plist>
