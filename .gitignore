@@ -1,0 +1,5 @@
+.build/
+.scratch/
+*.xcuserdatad
+.DS_Store
+dist/
