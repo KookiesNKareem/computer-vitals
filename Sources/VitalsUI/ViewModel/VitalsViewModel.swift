@@ -150,8 +150,8 @@ public final class VitalsViewModel {
         await refreshDerivedState()
     }
 
-    /// Manual refresh. Coalesced by the engine, floored per provider, and never
-    /// overlapping.
+    /// Manual refresh. Coalesced by the engine, floored on the provider scope being asked
+    /// about, and never overlapping.
     public func refresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true

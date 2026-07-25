@@ -164,8 +164,10 @@ Deliberately few iterations: the provider rate-limits, and hammering it destroys
 the product exists to show. The call is bounded by a 4-second timeout, runs off the main thread,
 and never blocks the window - killing the tool mid-refresh leaves every system reading live.
 
-The background cadence is five minutes and manual refreshes are floored at 30 seconds per
-provider, which is what keeps the app well clear of the rate limit.
+The background cadence is five minutes and manual refreshes are floored at 30 seconds, which is
+what keeps the app well clear of the rate limit.
+The floor is keyed on the provider scope being asked about - see
+[ARCHITECTURE.md](ARCHITECTURE.md#the-one-subprocess).
 
 ## Suspicion model observation
 

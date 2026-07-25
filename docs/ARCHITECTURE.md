@@ -129,7 +129,7 @@ The scoped quota query is the only process this app spawns.
 
 `QuotaService` owns every refresh and is deliberately restrictive, because aggressive polling
 makes the provider rate-limit and destroys the live reading the product exists to show.
-Refreshes are coalesced, manual refreshes are floored per provider, rate limits back off
+Refreshes are coalesced, manual refreshes are floored at 30 seconds, rate limits back off
 exponentially, and the last good value is retained with honest freshness throughout.
 A backoff holds back the quota query only - including for a scope no attempt has covered -
 and never the manual control itself.
