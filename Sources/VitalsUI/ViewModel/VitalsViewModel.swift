@@ -245,11 +245,14 @@ public final class VitalsViewModel {
     }
 
     /// The single verdict the daily window shows, resolved to a display name.
+    ///
+    /// The same ordering the diagnostics list uses, so the banner cannot name one group
+    /// while the list leads with another.
     public var headlineSuspicion: (name: String, suspicion: Suspicion)? {
-        guard let headline = suspicionReport.headline,
-              let group = systemModule.value?.processes.groups.first(where: { $0.groupID == headline.groupID })
+        guard let groups = systemModule.value?.processes.groups,
+              let headline = suspicionReport.headline(in: groups)
         else { return nil }
-        return (group.titleWithCount, headline.suspicion)
+        return (headline.displayName, headline.suspicion)
     }
 
     /// The disk alert row, which the daily window only earns when free space is genuinely

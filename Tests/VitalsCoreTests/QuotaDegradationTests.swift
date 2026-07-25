@@ -243,6 +243,83 @@ final class QuotaDegradationTests: XCTestCase {
         XCTAssertEqual(runs, 1, "eight callers, one subprocess")
     }
 
+    /// Coalescing may only join a run that answers at least the question being asked.
+    ///
+    /// Enabling a second provider while the first query is still out used to be answered by
+    /// that narrower run: the wider question was never asked, nothing recorded that it was
+    /// still open, and the newly enabled provider stayed missing until the background
+    /// cadence came round five minutes later.
+    func testAWiderScopeDoesNotJoinANarrowerRefreshAlreadyInFlight() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.healthy))
+        await runner.hold()
+        let quota = service(runner, clock: clock)
+
+        async let narrow = quota.refresh(providers: [.claude], trigger: .manual)
+        await runner.waitUntilRunning()
+
+        async let wide = quota.refresh(providers: [.claude, .codex], trigger: .manual)
+        // Nothing can complete while the runner is held, so this only has to let the second
+        // caller reach the service - it cannot let the first run finish early.
+        for _ in 0..<50 { await Task.yield() }
+        await runner.release()
+
+        _ = await narrow
+        let module = await wide
+
+        let lists = await runner.providerLists
+        XCTAssertEqual(
+            lists, [[.claude], [.claude, .codex]],
+            "the wider question must actually be asked, not answered from the narrower run"
+        )
+        XCTAssertEqual(module.value?.providers.map(\.provider), [.claude, .codex])
+    }
+
+    /// The other half of that rule: a caller whose question the in-flight run already
+    /// covers still joins it, so identical callers remain one subprocess.
+    func testANarrowerScopeStillJoinsTheRefreshAlreadyInFlight() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.healthy))
+        await runner.hold()
+        let quota = service(runner, clock: clock)
+
+        async let wide = quota.refresh(providers: [.claude, .codex], trigger: .manual)
+        await runner.waitUntilRunning()
+
+        async let narrow = quota.refresh(providers: [.claude], trigger: .manual)
+        for _ in 0..<50 { await Task.yield() }
+        await runner.release()
+
+        _ = await wide
+        _ = await narrow
+
+        let runs = await runner.runCount
+        XCTAssertEqual(runs, 1, "a question already being asked needs no second subprocess")
+    }
+
+    /// The background loop has to be able to see a scope no attempt has covered, or a
+    /// dropped provider change waits out the whole cadence.
+    func testBackgroundRefreshIsDueImmediatelyForAScopeNoAttemptCovered() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.healthy))
+        let quota = service(runner, clock: clock)
+
+        _ = await quota.refresh(providers: [.claude], trigger: .background)
+        clock.advance(by: 5)
+
+        var isDue = await quota.isDueForBackgroundRefresh(for: [.claude])
+        XCTAssertFalse(isDue, "the cadence still governs a scope that has been asked")
+        isDue = await quota.isDueForBackgroundRefresh(for: [.claude, .codex])
+        XCTAssertTrue(isDue, "a provider no attempt covered must not wait out the cadence")
+
+        _ = await quota.refresh(providers: [.claude, .codex], trigger: .background)
+        isDue = await quota.isDueForBackgroundRefresh(for: [.claude, .codex])
+        XCTAssertFalse(isDue, "once asked, the scope is covered and the cadence applies again")
+
+        let lists = await runner.providerLists
+        XCTAssertEqual(lists, [[.claude], [.claude, .codex]])
+    }
+
     // MARK: - Scoping
 
     /// Disabled providers are absent from the query itself, not merely hidden in the

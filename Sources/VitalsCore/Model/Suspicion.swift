@@ -233,18 +233,54 @@ public struct SuspicionReport: Sendable {
         machineDegradedFor: nil
     )
 
-    /// The single highest verdict, which is all the daily window shows.
+    /// Every labelled verdict, resolved to a name and in the one order the product shows
+    /// them.
     ///
-    /// Strongest first, then by group identity. The tie-break is load-bearing rather than
-    /// cosmetic: `verdicts` is a dictionary rebuilt every tick, so picking whichever entry
-    /// iteration reached first let the one banner on the daily window flip between equally
-    /// ranked groups with no change in the evidence underneath it.
-    public var headline: (groupID: String, suspicion: Suspicion)? {
-        let best = verdicts
-            .filter { $0.value.hasLabel }
-            .min { lhs, rhs in
-                (lhs.value.isStrong ? 0 : 1, lhs.key) < (rhs.value.isStrong ? 0 : 1, rhs.key)
+    /// Both surfaces that present labels read this: the daily window's single banner and
+    /// the diagnostics list. Ordering them here rather than at each surface is what stops
+    /// the two disagreeing about which group is worse - they ranked by different keys once,
+    /// and the banner named one group while the list led with another.
+    ///
+    /// Strongest first, then by display name, then by group ID. The tie-break is
+    /// load-bearing rather than cosmetic: `verdicts` is a dictionary rebuilt every tick, so
+    /// an order that depended on iteration let the banner flip between equally ranked
+    /// groups with no change in the evidence underneath it.
+    public func labelled(in groups: [ProcessGroup]) -> [LabelledSuspicion] {
+        let labelledVerdicts = verdicts.filter { $0.value.hasLabel }
+        guard !labelledVerdicts.isEmpty else { return [] }
+        return labelledVerdicts
+            .map { groupID, suspicion in
+                LabelledSuspicion(
+                    groupID: groupID,
+                    // A verdict for a group that has since left the survey keeps its
+                    // identity rather than vanishing, on both surfaces alike.
+                    displayName: groups.first { $0.groupID == groupID }?.titleWithCount ?? groupID,
+                    suspicion: suspicion
+                )
             }
-        return best.map { ($0.key, $0.value) }
+            .sorted { lhs, rhs in
+                (lhs.suspicion.isStrong ? 0 : 1, lhs.displayName, lhs.groupID)
+                    < (rhs.suspicion.isStrong ? 0 : 1, rhs.displayName, rhs.groupID)
+            }
+    }
+
+    /// The single highest verdict, which is all the daily window shows.
+    public func headline(in groups: [ProcessGroup]) -> LabelledSuspicion? {
+        labelled(in: groups).first
+    }
+}
+
+/// One labelled verdict, resolved to the name the product shows for it.
+public struct LabelledSuspicion: Sendable, Equatable, Identifiable {
+    public let groupID: String
+    public let displayName: String
+    public let suspicion: Suspicion
+
+    public var id: String { groupID }
+
+    public init(groupID: String, displayName: String, suspicion: Suspicion) {
+        self.groupID = groupID
+        self.displayName = displayName
+        self.suspicion = suspicion
     }
 }

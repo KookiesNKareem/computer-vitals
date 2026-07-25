@@ -115,10 +115,10 @@ final class SuspicionLevelTests: XCTestCase {
                 interval: thresholds.sampleInterval
             )
         }
-        let report = scenario.replay().report
+        let (report, groups, _) = scenario.replay()
 
-        XCTAssertEqual(report.headline?.groupID, "runaway")
-        XCTAssertTrue(report.headline?.suspicion.isStrong ?? false)
+        XCTAssertEqual(report.headline(in: groups)?.groupID, "runaway")
+        XCTAssertTrue(report.headline(in: groups)?.suspicion.isStrong ?? false)
         XCTAssertFalse(
             report.verdict("compositor-like").isStrong,
             "a group that rises because the machine is struggling is a symptom, not a candidate"
@@ -130,27 +130,67 @@ final class SuspicionLevelTests: XCTestCase {
     /// tick, so an arbitrary pick let the banner flip between equally ranked groups while
     /// nothing underneath it had changed.
     func testHeadlineIsDeterministicWhenSeveralGroupsShareALevel() {
-        let window = ObservationWindow(
-            duration: 300, sampleCount: 150, expectedSampleCount: 150, isComplete: true
-        )
         let reasons = [SignalHit(signal: .sustainedCPU, detail: "measured")]
         var verdicts: [String: Suspicion] = [:]
         for name in ["zeta", "alpha", "mu", "kappa", "beta", "omega", "delta", "sigma"] {
-            verdicts[name] = .worthChecking(reasons: reasons, window: window)
+            verdicts["exe:" + name] = .worthChecking(reasons: reasons, window: completeWindow)
         }
-        func report(_ verdicts: [String: Suspicion]) -> SuspicionReport {
-            SuspicionReport(
-                verdicts: verdicts, cleared: [], window: window,
-                machineDegraded: false, machineDegradedFor: nil
-            )
-        }
+        let groups = verdicts.keys.map { Self.group(id: $0, name: String($0.dropFirst(4))) }
 
-        XCTAssertEqual(report(verdicts).headline?.groupID, "alpha")
+        XCTAssertEqual(report(verdicts).headline(in: groups)?.displayName, "alpha")
 
         // And a strong verdict still outranks every weaker one, whatever it is called.
-        verdicts["zulu"] = .strong(reasons: reasons, window: window)
-        XCTAssertEqual(report(verdicts).headline?.groupID, "zulu")
-        XCTAssertTrue(report(verdicts).headline?.suspicion.isStrong ?? false)
+        verdicts["exe:zulu"] = .strong(reasons: reasons, window: completeWindow)
+        let withStrong = groups + [Self.group(id: "exe:zulu", name: "zulu")]
+        XCTAssertEqual(report(verdicts).headline(in: withStrong)?.groupID, "exe:zulu")
+        XCTAssertTrue(report(verdicts).headline(in: withStrong)?.suspicion.isStrong ?? false)
+    }
+
+    /// The daily banner and the diagnostics list must rank the same groups the same way.
+    /// Group identity and display name disagree - `family:webkit-content` is "Safari web
+    /// content ×12" - so ordering by identity in one surface and by name in the other made
+    /// the two name different groups as the worst thing on the machine.
+    func testTheBannerAndTheDiagnosticsListRankLabelledGroupsIdentically() {
+        let reasons = [SignalHit(signal: .sustainedCPU, detail: "measured")]
+        let verdicts: [String: Suspicion] = [
+            "exe:node": .strong(reasons: reasons, window: completeWindow),
+            "family:webkit-content": .strong(reasons: reasons, window: completeWindow),
+            "exe:aardvark": .worthChecking(reasons: reasons, window: completeWindow),
+        ]
+        let groups = [
+            Self.group(id: "exe:node", name: "node"),
+            Self.group(id: "family:webkit-content", name: "Safari web content"),
+            Self.group(id: "exe:aardvark", name: "aardvark"),
+        ]
+        let ordered = report(verdicts).labelled(in: groups)
+
+        // Strong first, then by the name the user actually reads, and the weaker verdict
+        // last however early its name sorts.
+        XCTAssertEqual(ordered.map(\.displayName), ["Safari web content", "node", "aardvark"])
+        XCTAssertEqual(report(verdicts).headline(in: groups), ordered.first)
+    }
+
+    private var completeWindow: ObservationWindow {
+        ObservationWindow(duration: 300, sampleCount: 150, expectedSampleCount: 150, isComplete: true)
+    }
+
+    private func report(_ verdicts: [String: Suspicion]) -> SuspicionReport {
+        SuspicionReport(
+            verdicts: verdicts, cleared: [], window: completeWindow,
+            machineDegraded: false, machineDegradedFor: nil
+        )
+    }
+
+    private static func group(id: String, name: String) -> ProcessGroup {
+        ProcessGroup(
+            groupID: id,
+            displayName: name,
+            members: [ProcessKey(pid: 1, startedAtUptime: 100)],
+            cpuPercent: 0,
+            footprint: .zero,
+            footprintDelta: .zero,
+            growth: .steady
+        )
     }
 
     // MARK: - Size is never a signal

@@ -29,14 +29,21 @@ public actor QuotaService {
     /// The provider scope of the last attempt.
     ///
     /// The floors exist to stop the *same* question being asked repeatedly, which is what
-    /// makes the tool rate-limit. A newly enabled provider is a different question that the
-    /// retained value cannot answer at all, so it is not held behind them - otherwise
-    /// enabling a provider in Settings leaves it missing from the window for up to the
-    /// background interval. Repeating an identical scope is floored exactly as before.
+    /// makes the tool rate-limit. A newly enabled provider is a question the last attempt
+    /// did not cover, so it is not held behind them - otherwise enabling a provider in
+    /// Settings leaves it missing from the window for up to the background interval. A
+    /// scope the last attempt already covered is floored exactly as before, so narrowing
+    /// the scope spawns nothing: the retained value already answers it.
     private var lastRequestedProviders: [QuotaProvider]?
     /// Non-nil while a refresh is in flight, so concurrent callers join it instead of
     /// spawning another subprocess.
     private var inFlight: Task<Module<QuotaSnapshot>, Never>?
+    /// The scope that in-flight refresh is asking about.
+    ///
+    /// Coalescing is keyed on the question, not merely on timing: joining a run that was
+    /// never going to ask about the caller's provider returns an answer to a different
+    /// question, and leaves nothing behind to say the caller's question is still open.
+    private var inFlightProviders: [QuotaProvider]?
     private var module: Module<QuotaSnapshot> = .loading
     private var currentBackoff: TimeInterval = 0
     private var retryNotBefore: Date?
@@ -59,10 +66,24 @@ public actor QuotaService {
     }
 
     /// True when the background cadence, or a backoff, says it is time.
-    public func isDueForBackgroundRefresh() -> Bool {
+    ///
+    /// - Parameter providers: the scope the caller is about to ask about, when it knows it.
+    ///   A scope no attempt has covered is due immediately: it is the background loop that
+    ///   has to notice a newly enabled provider if anything else ever drops one, and a
+    ///   cadence that cannot see the question would leave it unasked for five minutes.
+    ///   Once asked, the scope is covered and the cadence applies again, so this cannot
+    ///   turn into repeated polling.
+    public func isDueForBackgroundRefresh(for providers: [QuotaProvider]? = nil) -> Bool {
         if let retryNotBefore, clock.now < retryNotBefore { return false }
         guard let lastAttemptAt else { return true }
+        if let providers, !Self.covers(lastRequestedProviders, providers) { return true }
         return clock.now.timeIntervalSince(lastAttemptAt) >= Self.backgroundInterval
+    }
+
+    /// Whether a run scoped to `scope` answers a request for `request`.
+    private static func covers(_ scope: [QuotaProvider]?, _ request: [QuotaProvider]) -> Bool {
+        guard let scope else { return false }
+        return Set(request).isSubset(of: Set(scope))
     }
 
     public enum Trigger: Sendable {
@@ -76,19 +97,25 @@ public actor QuotaService {
     /// age, which is exactly what "never display stale values as fresh" requires.
     @discardableResult
     public func refresh(providers: [QuotaProvider], trigger: Trigger) async -> Module<QuotaSnapshot> {
-        if let inFlight { return await inFlight.value }
+        if let inFlight {
+            // Joining is only free when the run already out asks at least this question.
+            if Self.covers(inFlightProviders, providers) { return await inFlight.value }
+            // It does not, so this caller needs its own run - but not an overlapping one.
+            // Waiting for the in-flight run to finish keeps the single-subprocess rule and
+            // leaves this request to be decided below against the state it leaves behind.
+            _ = await inFlight.value
+        }
 
-        // A changed scope still waits out a rate-limit backoff: asking a different question
-        // does not make a rate-limited provider ready to answer.
-        let scopeChanged = lastRequestedProviders != providers
+        // A scope the last attempt did not cover still waits out a rate-limit backoff:
+        // asking a different question does not make a rate-limited provider ready to answer.
         let backoffAllows = retryNotBefore.map { clock.now >= $0 } ?? true
-        let dueForScopeChange = scopeChanged && backoffAllows
+        let dueForScopeChange = !Self.covers(lastRequestedProviders, providers) && backoffAllows
 
         switch trigger {
         case .manual:
             guard manualRefreshAvailability().isAvailable || dueForScopeChange else { return module }
         case .background:
-            guard isDueForBackgroundRefresh() || dueForScopeChange else { return module }
+            guard isDueForBackgroundRefresh(for: providers) else { return module }
         }
 
         // Actor-isolated, so `apply` runs on this actor and the state it touches needs
@@ -99,10 +126,17 @@ public actor QuotaService {
             return apply(outcome: outcome, providers: providers, parser: parser)
         }
         inFlight = task
+        inFlightProviders = providers
         lastAttemptAt = clock.now
         lastRequestedProviders = providers
         let result = await task.value
-        inFlight = nil
+        // Only this run's owner clears the marker. A caller that waited for an earlier run
+        // and then started its own must not have its run declared finished by the one it
+        // was waiting on.
+        if inFlight == task {
+            inFlight = nil
+            inFlightProviders = nil
+        }
         return result
     }
 

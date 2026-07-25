@@ -135,7 +135,7 @@ public actor VitalsEngine {
     }
 
     public func isQuotaDueForBackgroundRefresh() async -> Bool {
-        await quotaService.isDueForBackgroundRefresh()
+        await quotaService.isDueForBackgroundRefresh(for: providers)
     }
 
     public func manualRefreshAvailability() async -> (isAvailable: Bool, secondsRemaining: Int) {

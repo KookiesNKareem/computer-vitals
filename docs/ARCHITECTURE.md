@@ -132,6 +132,15 @@ makes the provider rate-limit and destroys the live reading the product exists t
 Refreshes are coalesced, manual refreshes are floored per provider, rate limits back off
 exponentially, and the last good value is retained with honest freshness throughout.
 
+Both the coalescing and the floors are keyed on the *question being asked*, not on timing
+alone.
+A caller only joins a refresh already in flight when that run covers its provider scope, and
+a scope no attempt has covered is not withheld by the manual floor or the background cadence
+- otherwise enabling a provider in Settings answers it from a query that was never going to
+ask about it, and the new provider is missing from the window until the cadence comes round.
+A scope already covered is floored exactly as before, so repeating a question still collapses
+to one subprocess and narrowing the scope spawns none: the retained value already answers it.
+
 ## The suspicion engine
 
 See [SUSPICION.md](SUSPICION.md) for the model, its thresholds, and its limits.

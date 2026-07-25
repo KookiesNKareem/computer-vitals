@@ -17,6 +17,11 @@ actor StubQuotaRunner: QuotaRunning {
     private(set) var providerLists: [[QuotaProvider]] = []
     /// Makes a run take measurable time, so coalescing can be observed.
     private var artificialDelay: Duration?
+    /// Holds every run open until `release()`, so a test can decide what a second caller
+    /// does *while* a refresh is genuinely in flight rather than racing a sleep.
+    private var isHeld = false
+    private var heldRuns: [CheckedContinuation<Void, Never>] = []
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(outcomes: [QuotaRunOutcome]) {
         scripted = outcomes
@@ -32,11 +37,30 @@ actor StubQuotaRunner: QuotaRunning {
         artificialDelay = delay
     }
 
+    func hold() {
+        isHeld = true
+    }
+
+    func release() {
+        isHeld = false
+        for run in heldRuns { run.resume() }
+        heldRuns.removeAll()
+    }
+
+    /// Returns once at least `count` runs have started.
+    func waitUntilRunning(count: Int = 1) async {
+        guard providerLists.count < count else { return }
+        await withCheckedContinuation { startWaiters.append($0) }
+    }
+
     func run(providers: [QuotaProvider]) async -> QuotaRunOutcome {
         providerLists.append(providers)
+        for waiter in startWaiters { waiter.resume() }
+        startWaiters.removeAll()
         // The last scripted outcome repeats, so a test only scripts the transitions it
         // cares about.
         let outcome = scripted.count > 1 ? scripted.removeFirst() : (scripted.first ?? .notInstalled)
+        if isHeld { await withCheckedContinuation { heldRuns.append($0) } }
         if let artificialDelay { try? await Task.sleep(for: artificialDelay) }
         return outcome
     }

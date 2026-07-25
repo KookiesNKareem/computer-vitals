@@ -143,8 +143,8 @@ struct SuspicionPanel: View {
                 if labelled.isEmpty {
                     nothingFlagged
                 } else {
-                    ForEach(labelled, id: \.groupID) { entry in
-                        SuspicionBanner(name: entry.name, suspicion: entry.suspicion)
+                    ForEach(labelled) { entry in
+                        SuspicionBanner(name: entry.displayName, suspicion: entry.suspicion)
                     }
                 }
                 // The counterexample. A model that cannot clear a large healthy process has not
@@ -165,14 +165,11 @@ struct SuspicionPanel: View {
         }
     }
 
-    private var labelled: [(groupID: String, name: String, suspicion: Suspicion)] {
-        report.verdicts
-            .filter { $0.value.hasLabel }
-            .map { groupID, suspicion in
-                (groupID, groups.first { $0.groupID == groupID }?.titleWithCount ?? groupID, suspicion)
-            }
-            // Strong first, then alphabetical, so the order is stable between ticks.
-            .sorted { ($0.suspicion.isStrong ? 0 : 1, $0.name) < ($1.suspicion.isStrong ? 0 : 1, $1.name) }
+    /// Strong first, then alphabetical, so the order is stable between ticks - and shared
+    /// with the daily window's banner, so the two surfaces cannot rank the same groups
+    /// differently.
+    private var labelled: [LabelledSuspicion] {
+        report.labelled(in: groups)
     }
 
     private var nothingFlagged: some View {
