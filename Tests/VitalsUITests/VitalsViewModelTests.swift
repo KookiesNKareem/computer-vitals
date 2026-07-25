@@ -214,6 +214,8 @@ final class VitalsViewModelTests: XCTestCase {
         }
         XCTAssertTrue(note.contains("no quota windows"), note)
         XCTAssertFalse(note.contains("Reading quota windows"), "the attempt is over: \(note)")
+        // Nothing may send the reader to a window that carries no quota content.
+        XCTAssertFalse(note.contains("Diagnostics"), "there is no quota surface there: \(note)")
     }
 
     /// A missing tool still collapses the whole column, whatever else is true.

@@ -68,4 +68,45 @@ final class ProviderStatusNoteTests: XCTestCase {
         )
         XCTAssertTrue(resolved.text.contains("Codex"), resolved.text)
     }
+
+    // MARK: - What the card is allowed to draw
+
+    private func display(
+        _ status: QuotaProviderStatus,
+        hasReading: Bool = true,
+        moduleIsStale: Bool = false
+    ) -> ProviderCardDisplay {
+        ProviderCardDisplay.resolve(
+            status: status, hasReading: hasReading, moduleIsStale: moduleIsStale
+        )
+    }
+
+    /// The gauge and the rows are one decision. A signed-out provider whose last-known
+    /// windows are still carried must not draw a ring reading 63% directly above the line
+    /// saying it is signed out.
+    func testASignedOutProviderDrawsNoFigureEvenWhenWindowsAreStillCarried() {
+        XCTAssertFalse(display(.authRequired).showsReading)
+        XCTAssertFalse(display(.authRequired, hasReading: false).showsReading)
+    }
+
+    /// The other half: a provider that did report windows shows them, whatever its status,
+    /// because a retained reading marked as retained beats no reading at all.
+    func testAReportedReadingIsShownForEveryOtherStatus() {
+        for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .failed] {
+            XCTAssertTrue(display(status).showsReading, "\(status)")
+            XCTAssertFalse(display(status, hasReading: false).showsReading, "\(status)")
+        }
+    }
+
+    /// Anything the tool will not vouch for as current is marked, and a live reading is not.
+    func testOnlyANonCurrentReadingIsMarked() {
+        XCTAssertFalse(display(.fresh).marksReadingNotCurrent)
+        XCTAssertTrue(display(.stale).marksReadingNotCurrent)
+        XCTAssertTrue(display(.rateLimited).marksReadingNotCurrent)
+        XCTAssertTrue(display(.failed).marksReadingNotCurrent)
+
+        // A stale module marks its cards even when the provider itself is happy: the whole
+        // snapshot is the retained one.
+        XCTAssertTrue(display(.fresh, moduleIsStale: true).marksReadingNotCurrent)
+    }
 }

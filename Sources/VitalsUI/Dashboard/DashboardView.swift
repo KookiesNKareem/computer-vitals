@@ -175,11 +175,12 @@ struct FreshnessReadout: View {
     }
 }
 
-/// Manual refresh. Disabled while the manual floor or a rate-limit backoff is in force,
-/// and it shows the countdown rather than silently doing nothing.
+/// Manual refresh. Disabled while the manual floor is in force, and it shows the countdown
+/// rather than silently doing nothing.
 ///
-/// The wait can be minutes rather than seconds, because a provider that is rate limiting
-/// is left alone until the time the quota card names.
+/// A rate-limit backoff deliberately does not reach this control. The press re-reads the
+/// whole machine, and no provider's rate limit makes a local reading unsafe to take; the
+/// quota query alone waits the backoff out, and the affected card is the thing that says so.
 struct RefreshButton: View {
     @Bindable var model: VitalsViewModel
 
@@ -191,7 +192,7 @@ struct RefreshButton: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: ControlMetrics.iconSize, weight: .semibold))
                 if !model.manualRefreshAvailable, model.manualRefreshCountdown > 0 {
-                    Text(countdownText)
+                    Text("\(model.manualRefreshCountdown)s")
                         .font(VitalsTheme.number(10))
                         .monospacedDigit()
                 }
@@ -209,15 +210,11 @@ struct RefreshButton: View {
 
     private var isEnabled: Bool { model.manualRefreshAvailable && !model.isRefreshing }
 
-    private var countdownText: String {
-        Freshness.relative(Double(model.manualRefreshCountdown))
-    }
-
     private var helpText: String {
         if model.isRefreshing { return "Refreshing…" }
         if !model.manualRefreshAvailable {
-            return "Available again in \(countdownText) (Command-R). Refreshing too often makes "
-                + "the provider rate limit, which loses the live reading."
+            return "Available again in \(model.manualRefreshCountdown) seconds (Command-R). "
+                + "Refreshing too often makes the provider rate limit, which loses the live reading."
         }
         return "Refresh now (Command-R)"
     }

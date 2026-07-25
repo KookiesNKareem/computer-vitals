@@ -36,7 +36,7 @@ enum QuotaColumnState: Equatable {
         if module.status.isFresh {
             return .noWindowsReturned(
                 "The last refresh completed but returned no quota windows for the providers you "
-                    + "enabled. Diagnostics has the tool's own report."
+                    + "enabled."
             )
         }
         return .noReadingYet("Reading quota windows…")
@@ -44,10 +44,10 @@ enum QuotaColumnState: Equatable {
 
     /// Wording for a module-level failure.
     ///
-    /// Deliberately excludes `module.detail`: raw tool and credential errors stay in the
-    /// diagnostics window and never reach the daily dashboard. The closing sentence
-    /// follows what is actually on screen, because "showing the previous reading" is a
-    /// lie when no reading has ever arrived.
+    /// Deliberately excludes `module.detail`: raw tool and credential errors never reach the
+    /// daily dashboard, and no line here sends the reader to a window that does not carry
+    /// them either. The closing sentence follows what is actually on screen, because
+    /// "showing the previous reading" is a lie when no reading has ever arrived.
     private static func failureNote(_ module: Module<QuotaSnapshot>) -> String? {
         let fallback = module.value == nil
             ? "No quota windows have been read yet."
@@ -196,6 +196,33 @@ struct ProviderStatusNote: Equatable {
     }
 }
 
+/// What one card is allowed to put on screen, and whether it has to be marked.
+///
+/// Resolved once, because the headline gauge and the window rows were two separate gates on
+/// the same question: a signed-out provider whose last-known windows were still carried drew
+/// a live-looking ring directly above the line saying it was signed out. One value decides
+/// for every figure on the card, and a test can pin it.
+struct ProviderCardDisplay: Equatable {
+    /// Whether any figure at all - the gauge as much as the rows - may be drawn.
+    let showsReading: Bool
+    /// Whether what the card shows must carry the not-current treatment.
+    let marksReadingNotCurrent: Bool
+
+    static func resolve(
+        status: QuotaProviderStatus,
+        hasReading: Bool,
+        moduleIsStale: Bool
+    ) -> ProviderCardDisplay {
+        // A signed-out provider shows no figure: a gauge reading zero says "you are out of
+        // quota", and a retained one says a balance the tool no longer stands behind.
+        let showsReading = hasReading && status != .authRequired
+        return ProviderCardDisplay(
+            showsReading: showsReading,
+            marksReadingNotCurrent: moduleIsStale || (showsReading && status != .fresh)
+        )
+    }
+}
+
 /// One provider: a headline gauge plus a row per window.
 struct ProviderCard: View {
     let provider: ProviderQuota
@@ -209,29 +236,31 @@ struct ProviderCard: View {
         Card {
             VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
                 header
-                if showsWindows { windowRows }
+                if showsReading { windowRows }
                 // One quiet line, after the values, never a banner.
                 if let note = statusNote {
                     QuietNote(text: note.text, severity: note.severity, symbolOverride: note.symbol)
-                } else if !showsWindows {
+                } else if !showsReading {
                     QuietNote(text: "No quota windows were returned for \(provider.label).")
                 }
             }
         }
         // A per-provider problem does not make the module stale, so the card has to mark its
         // own retained numbers: nothing else on screen would say they are not current.
-        .staleValue(isStale || showsRetainedReading)
+        .staleValue(display.marksReadingNotCurrent)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityHeader)
     }
 
     private var hasReading: Bool { !provider.windows.isEmpty || provider.credits != nil }
 
-    /// A signed-out provider shows no rows and never a gauge reading zero - an empty gauge
-    /// reads as "you are out of quota".
-    private var showsWindows: Bool { hasReading && provider.status != .authRequired }
+    private var display: ProviderCardDisplay {
+        ProviderCardDisplay.resolve(
+            status: provider.status, hasReading: hasReading, moduleIsStale: isStale
+        )
+    }
 
-    private var showsRetainedReading: Bool { showsWindows && provider.status != .fresh }
+    private var showsReading: Bool { display.showsReading }
 
     private var statusNote: ProviderStatusNote? {
         ProviderStatusNote.resolve(
@@ -241,7 +270,7 @@ struct ProviderCard: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: VitalsTheme.Spacing.element) {
-            if let headline = provider.headlineWindow, !isCompact {
+            if showsReading, let headline = provider.headlineWindow, !isCompact {
                 ZStack {
                     RingGauge(
                         fraction: Double(headline.percentRemaining) / 100,
@@ -271,7 +300,7 @@ struct ProviderCard: View {
                             .foregroundStyle(palette.ink3)
                     }
                 }
-                if let headline = provider.headlineWindow {
+                if showsReading, let headline = provider.headlineWindow {
                     MicroLabel(text: headline.label)
                 }
             }
@@ -294,7 +323,7 @@ struct ProviderCard: View {
         var parts = [provider.label]
         if let plan = provider.plan { parts.append("plan \(plan)") }
         if let note = statusNote { parts.append(note.spoken) }
-        if isStale || showsRetainedReading { parts.append("reading is not current") }
+        if display.marksReadingNotCurrent { parts.append("reading is not current") }
         return parts.joined(separator: ", ")
     }
 }

@@ -131,9 +131,12 @@ The scoped quota query is the only process this app spawns.
 makes the provider rate-limit and destroys the live reading the product exists to show.
 Refreshes are coalesced, manual refreshes are floored per provider, rate limits back off
 exponentially, and the last good value is retained with honest freshness throughout.
-A backoff withholds the manual control exactly as the floor does, including for a scope no
-attempt has covered: the card names the time of the next attempt, and a button that beat it
-would make that sentence false and aim the subprocess at the provider already refusing.
+A backoff holds back the quota query only - including for a scope no attempt has covered -
+and never the manual control itself.
+The same press re-reads the whole machine, and nothing about a provider rate limiting makes a
+local reading unsafe to take, so a backoff that can reach an hour must not leave the app's only
+manual control dead for an hour.
+The affected card is what says the provider is waiting.
 
 Both the coalescing and the floors are keyed on the *question being asked*, not on timing
 alone.

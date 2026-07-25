@@ -59,14 +59,15 @@ public actor QuotaService {
     /// show when it should not. The button reports the wait rather than silently
     /// doing nothing.
     ///
-    /// Both waits are reported through this one value. A rate-limit backoff withholds the
-    /// control exactly as the manual floor does: the card names the time the next attempt
-    /// will be made, so a button that spawns a subprocess before it would make the app's
-    /// own sentence false - and would be aimed at the provider that is already refusing.
+    /// Only the manual floor is reported here, and deliberately not the rate-limit backoff.
+    /// The same press re-reads the whole machine - disk and battery included - and nothing
+    /// about a provider rate limiting makes a local reading unsafe to take. A backoff that
+    /// can reach an hour would otherwise leave the app's only manual control dead for an
+    /// hour. The quota half of that press waits the backoff out on its own, inside
+    /// `refresh(providers:trigger:)`, and the card says so.
     public func manualRefreshAvailability() -> (isAvailable: Bool, secondsRemaining: Int) {
-        let floorRemaining = lastAttemptAt.map { Self.manualFloor - clock.now.timeIntervalSince($0) } ?? 0
-        let backoffRemaining = retryNotBefore.map { $0.timeIntervalSince(clock.now) } ?? 0
-        let remaining = max(floorRemaining, backoffRemaining)
+        guard let lastAttemptAt else { return (true, 0) }
+        let remaining = Self.manualFloor - clock.now.timeIntervalSince(lastAttemptAt)
         return remaining <= 0 ? (true, 0) : (false, Int(remaining.rounded(.up)))
     }
 
@@ -118,6 +119,8 @@ public actor QuotaService {
 
         switch trigger {
         case .manual:
+            // The press is allowed to reach the machine; only the query is held back.
+            guard backoffAllows else { return module }
             guard manualRefreshAvailability().isAvailable || dueForScopeChange else { return module }
         case .background:
             guard isDueForBackgroundRefresh(for: providers) else { return module }

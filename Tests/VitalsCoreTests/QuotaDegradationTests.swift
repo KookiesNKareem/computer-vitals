@@ -204,10 +204,10 @@ final class QuotaDegradationTests: XCTestCase {
         XCTAssertNil(recovered, "a clean answer ends the backoff")
     }
 
-    /// The manual control waits out a backoff too. The card names the time of the next
-    /// attempt; a button that beat it would make that sentence false, and would aim the
-    /// subprocess at the provider that is already refusing.
-    func testManualRefreshWaitsOutARateLimitBackoff() async {
+    /// The query waits out a backoff; the control does not. A press during a backoff still
+    /// re-reads the machine and simply returns the retained quota value, because no provider's
+    /// rate limit makes a local reading unsafe to take - and a backoff can reach an hour.
+    func testARateLimitBackoffHoldsBackTheQueryWithoutDisablingTheControl() async {
         let clock = SyntheticClock()
         let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.rateLimited))
         let quota = service(runner, clock: clock)
@@ -219,12 +219,19 @@ final class QuotaDegradationTests: XCTestCase {
         // Past the 30s manual floor, but far inside the backoff.
         clock.advance(by: QuotaService.manualFloor + 1)
         let availability = await quota.manualRefreshAvailability()
-        XCTAssertFalse(availability.isAvailable, "the control reports the backoff, not just the floor")
-        XCTAssertGreaterThan(availability.secondsRemaining, Int(QuotaService.manualFloor))
+        XCTAssertTrue(
+            availability.isAvailable,
+            "the control stays live: the same press re-reads disk, battery and the rest"
+        )
+        XCTAssertEqual(availability.secondsRemaining, 0)
 
-        _ = await quota.refresh(providers: [.claude], trigger: .manual)
+        let refused = await quota.refresh(providers: [.claude], trigger: .manual)
         runs = await runner.runCount
         XCTAssertEqual(runs, 1, "a press must not spawn a subprocess inside the backoff")
+        XCTAssertEqual(
+            refused.value?.providers.count, 1,
+            "a refused query returns the retained reading rather than emptying the column"
+        )
 
         // A newly enabled provider is a different question, but a rate-limited provider is
         // no readier to answer it.
