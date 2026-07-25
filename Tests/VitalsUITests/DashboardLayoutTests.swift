@@ -97,6 +97,46 @@ final class DashboardLayoutTests: XCTestCase {
         )
     }
 
+    /// The measurement lags the geometry by one layout pass. A stale, larger measurement must
+    /// never size the columns past the window they now sit in, or a continuous shrink drag
+    /// shows one frame of clipped trailing content.
+    func testAStaleWideMeasurementCannotOverflowTheWindow() {
+        let windowWidth: CGFloat = 900
+        let ceiling = windowWidth - inset * 2
+        for stale in [ceiling + 1, ceiling + 40, 2_560] {
+            let resolved = DashboardView.resolvedContentWidth(
+                measured: stale, windowWidth: windowWidth
+            )
+            XCTAssertEqual(resolved, ceiling, accuracy: 0.0001, "a stale \(stale) pt measurement must clamp")
+            let columns = DashboardView.columnWidths(forContentWidth: resolved)
+            XCTAssertLessThanOrEqual(
+                columns.quota + columns.system + inset, ceiling + 0.0001,
+                "the columns and their gap must fit the live window"
+            )
+        }
+    }
+
+    /// The clamp must not undo what the measurement is for: a permanent scroll bar makes the
+    /// real content narrower than the window, and that narrower value has to win.
+    func testAMeasurementNarrowerThanTheWindowIsKept() {
+        let windowWidth: CGFloat = 900
+        let measured = windowWidth - inset * 2 - 15
+        XCTAssertEqual(
+            DashboardView.resolvedContentWidth(measured: measured, windowWidth: windowWidth),
+            measured, accuracy: 0.0001
+        )
+    }
+
+    /// Before the first measurement lands, the window less its two insets is the answer.
+    func testTheFirstFrameFallsBackToTheWindowLessItsInsets() {
+        XCTAssertEqual(
+            DashboardView.resolvedContentWidth(measured: 0, windowWidth: 1_040),
+            1_040 - inset * 2, accuracy: 0.0001
+        )
+        XCTAssertEqual(DashboardView.resolvedContentWidth(measured: 0, windowWidth: 0), 0)
+        XCTAssertEqual(DashboardView.resolvedContentWidth(measured: 400, windowWidth: 0), 0)
+    }
+
     /// The simplified dashboard earns its larger window through real content scale and
     /// whitespace, not by surrounding the old compact components with empty space.
     func testTheDashboardScaleRemainsReadableAndSpacious() {

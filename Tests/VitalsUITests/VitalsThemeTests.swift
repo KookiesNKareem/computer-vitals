@@ -131,6 +131,48 @@ final class VitalsThemeTests: XCTestCase {
         }
     }
 
+    /// A card renders its own surface, and the sweep above covers it because it is a token
+    /// rather than an opacity applied at the point of use. This pins the relationship the
+    /// surface expresses: a card is a quiet inset within its panel, not a raised slab.
+    func testTheCardSurfaceIsAResolvedTokenInsetWithinItsPanel() {
+        for variant in variants {
+            XCTAssertTrue(
+                variant.tokens.surfaces.contains { $0.name == "cardSurface" },
+                "\(variant.name): the surface cards render must be measured for contrast"
+            )
+            let card = Contrast.relativeLuminance(variant.tokens.cardSurface)
+            XCTAssertLessThan(
+                card, Contrast.relativeLuminance(variant.tokens.panelRaised),
+                "\(variant.name): a card must be quieter than the raised surface"
+            )
+            XCTAssertGreaterThan(
+                card, Contrast.relativeLuminance(variant.tokens.background),
+                "\(variant.name): a card must still separate from the window ground"
+            )
+        }
+    }
+
+    /// The card outline is quieter than the panel hairline by default, but increased contrast
+    /// deliberately makes the hairline structural - so the card border must not walk that back.
+    func testIncreasedContrastDoesNotWeakenTheCardBorder() {
+        let standard = VitalsPalette.standardTokens
+        let increased = VitalsPalette.highContrastTokens
+        XCTAssertEqual(
+            increased.cardBorder, increased.hairline,
+            "the increased-contrast card border must be the full structural hairline"
+        )
+        XCTAssertGreaterThan(
+            Contrast.ratio(increased.cardBorder, on: increased.cardSurface),
+            Contrast.ratio(standard.cardBorder, on: standard.cardSurface),
+            "the card outline must separate more, not less, when contrast is increased"
+        )
+        XCTAssertGreaterThan(
+            Contrast.relativeLuminance(standard.cardBorder),
+            Contrast.relativeLuminance(standard.cardSurface),
+            "the default card outline must still be visible against its own surface"
+        )
+    }
+
     /// Structure must not depend on a subtle value difference when contrast is increased.
     func testIncreasedContrastThickensBorders() {
         XCTAssertGreaterThan(VitalsPalette.highContrast.hairlineWidth, VitalsPalette.standard.hairlineWidth)

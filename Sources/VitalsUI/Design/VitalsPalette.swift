@@ -11,6 +11,12 @@ public struct VitalsPalette: Equatable, Sendable {
     public let background: Color
     public let panel: Color
     public let panelRaised: Color
+    /// The surface a `Card` renders, resolved rather than blended at the point of use so the
+    /// increased-contrast variant controls it and the contrast tests measure what ships.
+    public let cardSurface: Color
+    /// A `Card`'s outline. Quieter than the panel hairline in the default surface; identical
+    /// to it when contrast is increased, where the hairline is structural.
+    public let cardBorder: Color
     public let hairline: Color
     public let track: Color
 
@@ -34,6 +40,8 @@ public struct VitalsPalette: Equatable, Sendable {
         background = Color(hex: tokens.background)
         panel = Color(hex: tokens.panel)
         panelRaised = Color(hex: tokens.panelRaised)
+        cardSurface = Color(hex: tokens.cardSurface)
+        cardBorder = Color(hex: tokens.cardBorder)
         hairline = Color(hex: tokens.hairline)
         track = Color(hex: tokens.track)
         ink = Color(hex: tokens.ink)
@@ -53,6 +61,8 @@ public struct VitalsPalette: Equatable, Sendable {
         public let background: UInt32
         public let panel: UInt32
         public let panelRaised: UInt32
+        public let cardSurface: UInt32
+        public let cardBorder: UInt32
         public let hairline: UInt32
         public let track: UInt32
         public let ink: UInt32
@@ -78,7 +88,10 @@ public struct VitalsPalette: Equatable, Sendable {
 
         /// Every surface text can sit on.
         public var surfaces: [(name: String, value: UInt32)] {
-            [("background", background), ("panel", panel), ("panelRaised", panelRaised)]
+            [
+                ("background", background), ("panel", panel),
+                ("panelRaised", panelRaised), ("cardSurface", cardSurface),
+            ]
         }
     }
 
@@ -87,6 +100,8 @@ public struct VitalsPalette: Equatable, Sendable {
         background: 0x06080A,
         panel: 0x0D1116,
         panelRaised: 0x141A21,
+        cardSurface: 0x10151B,
+        cardBorder: 0x1D252D,
         hairline: 0x232C35,
         track: 0x1B2129,
         ink: 0xF4F8FA,
@@ -108,6 +123,8 @@ public struct VitalsPalette: Equatable, Sendable {
         background: 0x000000,
         panel: 0x0B1015,
         panelRaised: 0x161D25,
+        cardSurface: 0x10151C,
+        cardBorder: 0x4A5A67,
         hairline: 0x4A5A67,
         track: 0x2C3540,
         ink: 0xFFFFFF,

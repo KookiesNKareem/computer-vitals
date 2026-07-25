@@ -60,15 +60,12 @@ struct Card<Content: View>: View {
             .padding(VitalsTheme.Spacing.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                palette.panelRaised.opacity(0.42),
+                palette.cardSurface,
                 in: RoundedRectangle(cornerRadius: VitalsTheme.Layout.cardCorner)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: VitalsTheme.Layout.cardCorner)
-                    .strokeBorder(
-                        palette.hairline.opacity(0.7),
-                        lineWidth: palette.hairlineWidth
-                    )
+                    .strokeBorder(palette.cardBorder, lineWidth: palette.hairlineWidth)
             )
     }
 }

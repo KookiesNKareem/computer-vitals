@@ -36,12 +36,10 @@ public struct DashboardView: View {
                             content(
                                 isTwoColumn: isTwoColumn,
                                 isCompact: isCompact,
-                                // Until the first measurement lands, the window less its two
-                                // insets is the right answer on every Mac without permanent
-                                // scroll bars - so the first frame is already correct.
-                                contentWidth: contentWidth > 0
-                                    ? contentWidth
-                                    : max(0, geometry.size.width - VitalsTheme.Spacing.panel * 2)
+                                contentWidth: DashboardView.resolvedContentWidth(
+                                    measured: contentWidth,
+                                    windowWidth: geometry.size.width
+                                )
                             )
                         }
                     }
@@ -113,6 +111,21 @@ public struct DashboardView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    /// The width to split, from the measurement and the live window together.
+    ///
+    /// The measurement lags the geometry by one layout pass, so during a continuous shrink drag
+    /// the previous, larger value would size fixed columns wider than the window they now sit
+    /// in - one frame of trailing content past the edge. The window less its two insets is the
+    /// hard ceiling: a permanent scroll bar can only make the real content *narrower* than that,
+    /// which is the case the measurement exists to catch, so taking the smaller of the two keeps
+    /// the scroll-bar correction and makes a stale measurement unable to overflow. It is also
+    /// what makes the first frame correct, before any measurement has landed.
+    static func resolvedContentWidth(measured: CGFloat, windowWidth: CGFloat) -> CGFloat {
+        let ceiling = max(0, windowWidth - VitalsTheme.Spacing.panel * 2)
+        guard measured > 0 else { return ceiling }
+        return min(measured, ceiling)
     }
 
     /// The exact 60/40 split, measured on the width the columns actually get: the content width
