@@ -106,6 +106,8 @@ open -F 'dist/Computer Vitals.app'
 swift Scripts/capture-windows.swift .review
 ```
 
+What the capture script needs from this Mac is in [BUILDING.md](BUILDING.md#reviewing-the-interface).
+
 The quota states that need a provider to misbehave are reachable without one. This writes the
 whole set - fresh, per-provider stale, rate-limited, failed and signed out, module stale, module
 rate-limited, module signed out both with a reading behind it and with none, tool missing, no

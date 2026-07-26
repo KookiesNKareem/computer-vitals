@@ -86,20 +86,11 @@ swift Scripts/make-icon.swift Resources
 
 ## Reviewing the interface
 
-```bash
-open 'dist/Computer Vitals.app'
-swift Scripts/capture-windows.swift .review     # one PNG per window
-```
+The review pass itself - what to capture, which states to compare, and how to do it without stealing focus - is in [TESTING.md](TESTING.md#reviewing-the-interface).
 
-The capture script needs Screen Recording permission for the terminal running it, and lists
-windows with `.optionAll` because the on-screen list is scoped to the caller's Space - a window
-on another desktop would otherwise look as though it did not exist.
-
-To inspect the increased-contrast surface without changing this Mac's accessibility settings:
-
-```bash
-open -F --env CV_FORCE_HIGH_CONTRAST=1 'dist/Computer Vitals.app'
-```
+Two prerequisites of `Scripts/capture-windows.swift` belong here, because they are properties of the machine rather than of the pass.
+It needs Screen Recording permission for the terminal running it.
+It also lists windows with `.optionAll`, because the on-screen list is scoped to the caller's Space - a window on another desktop would otherwise look as though it did not exist.
 
 ## Resetting to first-run state
 
