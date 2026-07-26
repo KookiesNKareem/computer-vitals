@@ -50,7 +50,7 @@ sandbox would have protected against is largely absent by construction.
 |---|---|---|
 | `LSUIElement` | false | A regular windowed app: Dock presence and Spotlight, which is the launch experience v1 was scoped to |
 | `LSMinimumSystemVersion` | 14.0 | The Observation framework and the SwiftUI scene types used here |
-| `NSRequiresAquaSystemAppearance` | false | The interface is one dark industrial surface; a light titlebar above it would be the only unstyled element on screen |
+| `NSRequiresAquaSystemAppearance` | false | The interface is one quiet dark surface; a light titlebar above it would be the only unstyled element on screen |
 | `NSQuitAlwaysKeepsWindows` | false | See below |
 | `LSApplicationCategoryType` | utilities | What it is |
 | `NSHighResolutionCapable` | true | Retina |

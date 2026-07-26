@@ -14,8 +14,9 @@ import SwiftUI
 /// - **the whole app hidden** - `NSApplication.didHide`
 ///
 /// Each window reports its own visibility under its own identifier, and the view model samples
-/// while *any* of them is visible. Without the identifier, closing the diagnostics window would
-/// stop sampling for the dashboard still open behind it.
+/// while *any* of them is visible. Without the identifier, closing a second window - the
+/// diagnostics window, when it was still shipped - would stop sampling for the dashboard still
+/// open behind it.
 struct WindowVisibilityReporter: ViewModifier {
     let windowID: String
     let model: VitalsViewModel

@@ -33,10 +33,17 @@ public actor SystemSampler {
 
     private var grouper: ProcessGrouper
 
-    public init(rollUpHelpers: Bool = true) {
+    /// Whether each pass enumerates and groups processes. See `ProcessAnalysis`.
+    private let samplesProcesses: Bool
+
+    public init(
+        rollUpHelpers: Bool = true,
+        samplesProcesses: Bool = ProcessAnalysis.participatesInSampling
+    ) {
         topology = cpuSampler.readTopology()
         pageSize = memorySampler.readPageSize()
         totalMemory = memorySampler.readTotalMemory()
+        self.samplesProcesses = samplesProcesses
         grouper = ProcessGrouper(
             rollUpHelpers: rollUpHelpers,
             perProcessCPUCeiling: topology.perProcessCeiling
@@ -101,9 +108,21 @@ public actor SystemSampler {
             )
         }
 
-        let reading = processSampler.read()
-        let survey = grouper.survey(current: reading, baseline: processBaseline)
-        processBaseline = ProcessGrouper.Baseline(reading: reading, grouper: grouper)
+        // Enumerating every process is the most expensive part of a pass. While the
+        // surfaces that read groups are dormant it is skipped outright, and uptime -
+        // which network rates and the suspicion window are measured against - comes
+        // from the same monotonic clock directly instead.
+        let survey: ProcessSurvey
+        let uptime: Double
+        if samplesProcesses {
+            let reading = processSampler.read()
+            survey = grouper.survey(current: reading, baseline: processBaseline)
+            processBaseline = ProcessGrouper.Baseline(reading: reading, grouper: grouper)
+            uptime = reading.uptime
+        } else {
+            survey = .empty
+            uptime = processSampler.currentUptime()
+        }
 
         // Battery is physically slow-moving: cheap to read, but nothing is gained
         // from reading it every two seconds.
@@ -117,7 +136,7 @@ public actor SystemSampler {
             diskSampledAt = now
         }
 
-        let network = sampleNetwork(uptime: reading.uptime)
+        let network = sampleNetwork(uptime: uptime)
 
         return Tick(
             metrics: SystemMetrics(
@@ -129,7 +148,7 @@ public actor SystemSampler {
                 disk: cachedDisk,
                 processes: survey
             ),
-            uptime: reading.uptime
+            uptime: uptime
         )
     }
 

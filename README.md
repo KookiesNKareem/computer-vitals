@@ -16,19 +16,15 @@ countdown, because "29% left" is not a decision without "resets in 1d 14h".
 **System health** - CPU with load average, memory with pressure and swap, battery with cycle
 count and health, and network throughput on the primary interface.
 
-**What's using this Mac** - process groups sorted by CPU or by memory, with helper processes
-rolled up so a browser's real total is visible rather than spread across twenty invisible rows.
-Growth markers, physical memory footprint, and the units explained in the product.
-
-**Diagnostics** (Cmd-D) - the full process list, machine context, disk capacity, the evidence
-behind every assessment, and an explicit account of what the app deliberately does not measure.
+The window is these two columns and nothing else: quota on the left, machine on the right.
 
 ## What it will not do
 
-- Claim a process is the cause of anything. It says "suspicion", shows its evidence, and lets
-  you disagree - see [docs/SUSPICION.md](docs/SUSPICION.md).
-- Suspect a process for being large. A virtual machine holding six gigabytes steadily is doing
-  its job, and the app clears it by name with reasons.
+- Show a process list, name a process, or accuse one of anything. The suspicion engine and its
+  surfaces are dormant and unreachable in this version - see
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dormant-surfaces) and
+  [docs/SUSPICION.md](docs/SUSPICION.md) for what that engine does and what its labels never
+  meant.
 - Kill, suspend, renice, quit, or throttle anything. It is read-only instrumentation.
 - Collect any thermal reading - no temperature, no fan speed, no thermal pressure, anywhere.
 - Send anything anywhere. No telemetry, no analytics, no crash reporting, no account, no
@@ -47,8 +43,10 @@ open 'dist/Computer Vitals.app'
 Requires macOS 14+ and Xcode 16+. There is nothing else to install: the app links only Apple
 frameworks and has zero third-party runtime dependencies.
 
-The quota column needs the `quota-axi` tool on `PATH`. Without it, the column shows a one-line
-hint and every system reading keeps working.
+The quota column needs the `quota-axi` tool installed. It is found at its usual install
+locations - an npm prefix under your home directory, Homebrew, `/usr/local/bin` - as well as on
+`PATH`, so it works the same launched from Finder as from a shell. Without the tool, the column
+shows a one-line hint and every system reading keeps working.
 
 ## Documentation
 

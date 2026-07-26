@@ -58,8 +58,9 @@ public final class VitalsViewModel {
     private var preferenceWork: Task<Void, Never>?
     /// Windows currently visible, by identifier.
     ///
-    /// Sampling runs while any window is visible. A single flag would mean closing the
-    /// diagnostics window stopped sampling for the dashboard still open behind it.
+    /// Sampling runs while any window is visible. A single flag would mean closing a second
+    /// window - the diagnostics window, when it was still shipped - stopped sampling for the
+    /// dashboard still open behind it.
     @ObservationIgnored
     private var visibleWindows: Set<String> = []
     /// Bumped on every published sample, so derived caches know when they are stale.

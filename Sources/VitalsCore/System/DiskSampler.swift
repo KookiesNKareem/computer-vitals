@@ -9,8 +9,8 @@ import Foundation
 /// the system will really let a user consume.
 ///
 /// Disk is a weekly concern, not a "can I keep working right now" signal, so it is
-/// sampled every five minutes and lives in diagnostics. It earns a row on the daily
-/// window only when free space drops below ten percent.
+/// sampled every five minutes and its full reading lives in the dormant diagnostics
+/// view. It earns a row on the daily window only when free space drops below ten percent.
 public struct DiskSampler: Sendable {
     /// Preferred first. `/System/Volumes/Data` is the writable volume on a sealed
     /// system; `/` is the fallback for older layouts.

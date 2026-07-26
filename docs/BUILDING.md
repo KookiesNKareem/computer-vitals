@@ -14,8 +14,10 @@ xcode-select -p          # /Applications/Xcode.app/Contents/Developer
 swift --version          # Apple Swift 6.x
 ```
 
-Only the quota feature has an external dependency: the `quota-axi` command-line tool. Without
-it the quota column shows a one-line install hint and every system reading keeps working.
+Only the quota feature has an external dependency: the `quota-axi` command-line tool. It is
+located at launch from the usual install locations as well as `PATH`, so a Finder launch finds
+it too - see [ARCHITECTURE.md](ARCHITECTURE.md#the-one-subprocess). Without it the quota column
+shows a one-line install hint and every system reading keeps working.
 
 ## From a clean clone
 

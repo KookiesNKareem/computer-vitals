@@ -12,8 +12,8 @@ Nothing here is an estimate.
 | macOS | 15.1 |
 | Toolchain | Xcode 16.0, Swift 6.0 |
 | Build | release (`swift build -c release`) |
-| Measured | 2026-07-24 |
-| Machine state | ordinary working load - browser, editors, a virtual machine, ~580 processes |
+| Measured | 2026-07-25 |
+| Machine state | ordinary working load - browser, editors, a virtual machine, ~615 processes |
 
 Everything except wall-clock launch time is measured with the app's own native samplers via
 `vitals-probe`, so what is measured is what the product reports. Launch time is reported by the
@@ -29,15 +29,15 @@ Re-measure everything with:
 
 | Budget | Target | Measured | |
 |---|---|---|---|
-| Launch to first paint | < 400 ms cold | **295 ms** cold, **201-208 ms** warm | pass |
-| Idle footprint, window open | < 60 MB | **40-58 MB**, typically ~50 MB | pass |
-| Idle CPU, window visible | < 1% of a core | **1.60-1.74%** of one core | **miss - see below** |
+| Launch to first paint | < 400 ms cold | **310 ms** cold, **170-251 ms** warm | pass |
+| Idle footprint, window open | < 60 MB | **48 MB** | pass |
+| Idle CPU, window visible | < 1% of a core | **0.65%** of one core | pass |
 | Idle CPU, nobody looking | zero | **0.00%** of one core | pass |
-| Native sampling cost | cheap enough to be free | **2.9 ms** mean for 581 processes | pass |
-| Sampling duty cycle | - | **0.144%** of a 2 s interval | pass |
-| Quota refresh | bounded, never blocking | **504-1250 ms**, 4 s hard timeout | pass |
-| Bundle size | small | **2.9 MB**, Apple frameworks only | pass |
-| False strong-suspicion labels, healthy machine | zero | **zero** over a 7-minute live run | pass |
+| Native sampling cost | cheap enough to be free | **0.115 ms** mean, no process enumeration | pass |
+| Sampling duty cycle | - | **0.0058%** of a 2 s interval | pass |
+| Quota refresh | bounded, never blocking | **514-518 ms**, 4 s hard timeout | pass |
+| Bundle size | small | **3.0 MB**, Apple frameworks only | pass |
+| False strong-suspicion labels, healthy machine | zero | **zero** over a 7-minute live run | pass - dormant, see below |
 
 ## Launch to first paint
 
@@ -47,10 +47,14 @@ log show --last 60s --predicate 'subsystem == "dev.josephchen.ComputerVitals"' -
 ```
 
 ```
-launch-to-first-paint: 295.1 ms     # first run of a freshly built binary
-launch-to-first-paint: 207.7 ms
-launch-to-first-paint: 201.2 ms
+launch-to-first-paint: 309.8 ms     # first run of a freshly built binary
+launch-to-first-paint: 251.2 ms
+launch-to-first-paint: 169.7 ms
 ```
+
+The predicate must be scoped to the app's own process. `log show`'s own argument list contains
+the search string, so an unscoped `eventMessage CONTAINS` match also matches the query itself and
+reports that line instead of the measurement.
 
 The interval is measured inside the process: the start instant comes from the kernel's record of
 when this process began and the end instant is the first frame, so nothing but the app is being
@@ -68,25 +72,27 @@ vitals-probe process-cost --pid <pid> --seconds 60
 ```
 
 ```
-footprint      40-58 MB   (typically ~50 MB)
-cpu            1.60% - 1.74% of one core over 30-60 s windows
+footprint      48 MB
+cpu            0.65% of one core
 ```
 
-### The CPU budget is missed, and why it is recorded rather than relaxed
+### The CPU budget is met, and what changed
 
-The plan's target was under 1% of a core averaged over a minute. The measured figure is around
-**1.7% of one core**, which is **0.12% of this 14-core machine**.
+The target was under 1% of a core. The measured figure is **0.65% of one core**, which is
+**0.046% of this 14-core machine**.
 
-That target came from a probe app that displayed nothing and sampled nothing. This app samples
-581 processes and redraws a live dashboard every two seconds. Profiling with `sample` splits the
-cost about evenly:
+This budget was previously recorded as a miss at around 1.7% of a core. It was not met by
+relaxing the target or by lengthening the sampling interval, which would have changed what the
+suspicion model means. It was met because the work behind the dormant surfaces was disconnected
+from the tick: with the process panel and diagnostics window retired, nothing renders process
+groups or verdicts, so enumerating every process, grouping it, recording its history, and
+evaluating S1-S4 no longer runs on the timer. `ProcessAnalysis.participatesInSampling` is the
+single switch, and the implementation and its tests are preserved for a possible return.
 
-- ~0.5% - the native sampling pass, including process enumeration, grouping, history recording,
-  and the suspicion evaluation
-- ~0.55% - SwiftUI re-rendering the window
-- the remainder - runtime and scheduling overhead
+What remains is the machine-health sampling the dashboard actually shows, plus SwiftUI redrawing
+the window every two seconds.
 
-Three real optimisations were made while chasing it, and each is worth keeping regardless:
+Three real optimisations were made earlier, and each is worth keeping regardless:
 
 1. **The evaluator no longer formats throwaway strings.** It was building a human-readable
    explanation for every signal that did not fire, for every group, on every tick - about 1,200
@@ -95,18 +101,18 @@ Three real optimisations were made while chasing it, and each is worth keeping r
 2. **Each group's history window is walked once per pass**, as a slice, instead of being filtered
    into a fresh array three times.
 3. **The sorted process list is cached per sample** instead of re-sorting several hundred groups
-   on every layout pass, and the quota, system, and assessment modules are published separately
-   so a system tick no longer invalidates the quota column - which is the largest subtree on
-   screen and changes once every five minutes.
+   on every layout pass. That presentation path is dormant in the current app but retained for a
+   possible return. The quota, system, and assessment modules are also published separately, so a
+   system tick does not invalidate the quota column - the largest shipped subtree, which changes
+   once every five minutes.
 
 Together these cut the test suite's runtime by more than half, which is independent confirmation
-they were real. They did not bring idle CPU under 1%, because the remaining cost is inherent to
-sampling every two seconds and drawing a live dashboard.
+they were real. On their own they did not bring idle CPU under 1%; disconnecting the dormant
+process work did.
 
-Reaching 1% would mean lengthening the sampling interval, and the interval is not free to change:
-the suspicion model is defined as 150 samples over five minutes, so a longer interval changes what
-the model means. That is a product decision, not an optimisation, so the budget is recorded as
-missed rather than quietly reinterpreted.
+The sampling interval was deliberately left alone throughout. The suspicion model is defined as
+150 samples over five minutes, so lengthening the interval would change what the model means -
+a product decision, not an optimisation.
 
 ### Zero when nobody is looking
 
@@ -133,16 +139,20 @@ vitals-probe sample-cost --iterations 30
 ```
 
 ```
-processes      581
-min            2.345 ms
-median         2.779 ms
-max            4.852 ms
-mean           2.879 ms
-duty cycle     0.1440% of a 2 s sampling interval
+processes      0
+min            0.085 ms
+median         0.101 ms
+max            0.205 ms
+mean           0.115 ms
+duty cycle     0.0058% of a 2 s sampling interval
 ```
 
-This is the whole pass: process enumeration, per-process CPU and footprint, grouping, CPU and
-memory, load, swap, pressure, and network counters.
+This is the whole shipped pass: CPU and memory, load, swap, pressure, uptime, and network
+counters. `processes 0` is the disconnected enumeration, not a quiet machine - the same run
+measured 615 processes on this Mac when the dormant path is reconnected. With enumeration,
+per-process CPU and footprint, grouping, history, and suspicion included, the same pass measured
+**2.879 ms** mean and a **0.144%** duty cycle, so the dormant work was roughly 25x the cost of
+everything the dashboard actually displays.
 
 For contrast, the shell-based approach this replaces - `top -l 2` - was measured at roughly
 1,270 ms in the planning work. Reading the OS directly is about three orders of magnitude cheaper
@@ -155,9 +165,9 @@ vitals-probe quota-cost --iterations 2
 ```
 
 ```
-run 1          1250 ms (success)
-run 2          504 ms (success)
-mean           877 ms
+run 1          514 ms (success)
+run 2          518 ms (success)
+mean           516 ms
 ```
 
 Deliberately few iterations: the provider rate-limits, and hammering it destroys the live reading
@@ -176,6 +186,9 @@ vitals-probe watch --minutes 7
 ```
 
 Runs the real engine against the real machine and reports every label it produces, with evidence.
+The probe reconnects process sampling explicitly for this command, so the run still exercises the
+engine that ordinary shipped ticks now skip; `sample-cost` above keeps the shipped default for the
+opposite reason.
 
 Two seven-minute runs, both under ordinary working load with a browser, editors, a virtual
 machine, and a container runtime active.
@@ -196,6 +209,12 @@ the window. Run 2 produced no labels of either kind.
 
 The deterministic false-positive corpus in `SuspicionFalsePositiveTests` is the actual acceptance
 gate; this live run is the check that the corpus resembles reality.
+
+Both figures were measured while suspicion still ran on every tick. The shipped app no longer
+evaluates it at all - the surfaces that displayed verdicts are dormant, so no label of any kind
+can reach a user today. The corpus still runs in the test suite, so the guarantee stays honest
+for whenever the surface returns, and `watch` can still reproduce the live run on demand because
+it reconnects process sampling itself; it would be repeated at that point.
 
 ## Notes on measuring this yourself
 

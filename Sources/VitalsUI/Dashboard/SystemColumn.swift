@@ -18,7 +18,8 @@ struct SystemColumn: View {
             if let metrics = module.value {
                 VStack(spacing: VitalsTheme.Spacing.element) {
                     // Disk earns a row on the daily window only when free space is genuinely
-                    // low. It is otherwise a weekly concern and lives in diagnostics.
+                    // low. It is otherwise a weekly concern, shown in full only by the
+                    // dormant diagnostics view.
                     if let criticalDisk {
                         DiskAlertRow(disk: criticalDisk)
                     }
@@ -76,7 +77,7 @@ private struct SystemRow<Detail: View>: View {
                     SeverityBadge(severity: severity, text: word)
                 }
                 Text(value ?? "—")
-                    .font(VitalsTheme.number(VitalsTheme.FontSize.metric, weight: .semibold))
+                    .font(VitalsTheme.number(VitalsTheme.FontSize.metric, weight: .medium))
                     .foregroundStyle(
                         value == nil
                             ? palette.ink3
@@ -300,9 +301,9 @@ private struct NetworkRow: View {
     private func throughput(_ bytesPerSecond: Double, direction: String) -> some View {
         let parts = Self.rateParts(bytesPerSecond)
         return HStack(alignment: .firstTextBaseline, spacing: 3) {
-            ValueWithUnit(value: parts.value, unit: parts.unit, size: 14)
+            ValueWithUnit(value: parts.value, unit: parts.unit, size: VitalsTheme.FontSize.rowValue)
             Text(direction)
-                .font(VitalsTheme.label(8))
+                .font(VitalsTheme.label(10))
                 .foregroundStyle(palette.ink4)
         }
     }
@@ -336,13 +337,13 @@ struct DiskAlertRow: View {
         HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
             if let symbol = style.symbolName {
                 Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: VitalsTheme.FontSize.caption, weight: .medium))
                     .foregroundStyle(style.tint)
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: VitalsTheme.Spacing.hairline) {
                 Text("Disk almost full")
-                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .semibold))
+                    .font(VitalsTheme.text(VitalsTheme.FontSize.body, weight: .medium))
                     .foregroundStyle(style.tint)
                 Text("\(disk.available.formatted()) free on \(disk.volumeName)")
                     .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
@@ -405,13 +406,13 @@ struct CompactSystemStrip: View {
                 MicroLabel(text: label)
                 if severity >= .warning, let symbol = severity.symbolName {
                     Image(systemName: symbol)
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(severity.style(palette: palette).tint)
                         .accessibilityHidden(true)
                 }
             }
             Text(value ?? "—")
-                .font(VitalsTheme.number(18, weight: .semibold))
+                .font(VitalsTheme.number(22, weight: .medium))
                 .foregroundStyle(value == nil ? palette.ink3 : severity.style(palette: palette).tint)
                 .monospacedDigit()
         }

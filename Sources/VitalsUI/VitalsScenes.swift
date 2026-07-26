@@ -1,7 +1,12 @@
 import SwiftUI
 import VitalsCore
 
-/// The windows this app can open.
+/// Window identifiers used by this app.
+///
+/// `diagnostics` names a window the app no longer declares. The diagnostics view is still in
+/// the codebase but is not part of the shipped interface, and it keeps its identifier so the
+/// dormant implementation stays whole and re-adding a scene stays a one-line change. Only
+/// identifiers with a `Window` scene in `VitalsScenes` can actually be opened.
 public enum VitalsWindow: String {
     case dashboard
     case diagnostics
@@ -48,15 +53,9 @@ public struct VitalsScenes: Scene {
             CommandGroup(replacing: .printItem) {}
         }
 
-        Window("Diagnostics", id: VitalsWindow.diagnostics.rawValue) {
-            DiagnosticsView(model: model)
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(
-            width: VitalsTheme.Layout.diagnosticsWidth,
-            height: VitalsTheme.Layout.diagnosticsHeight
-        )
-        .keyboardShortcut("d", modifiers: .command)
+        // The diagnostics window is deliberately not declared. `DiagnosticsView` is retained,
+        // but with no scene there is no Window-menu entry, no Command-D, and no restoration
+        // entry, so nothing in the shipped app can bring it on screen.
 
         Settings {
             SettingsView(model: model)

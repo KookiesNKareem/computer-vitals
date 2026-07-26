@@ -1,7 +1,12 @@
 import SwiftUI
 import VitalsCore
 
-/// The on-demand diagnostic window.
+/// The on-demand diagnostic window. **Not part of the shipped app.**
+///
+/// `VitalsScenes` declares no window for this view, so nothing in the current product can
+/// bring it on screen. It is kept whole, and kept compiling, because the surface is a
+/// considered design worth returning to; re-adding its `Window` scene is the only change
+/// required to ship it again. Treat any behaviour described below as dormant, not current.
 ///
 /// A separate window so the glance surface stays uncluttered and this surface can be as
 /// dense as it needs to be. It holds the full process list, the machine context, the
@@ -101,8 +106,7 @@ public struct DiagnosticsView: View {
             sortOrder: $model.preferences.processSortOrder,
             isCompact: isCompact,
             coreCount: model.systemMetrics?.topology.logicalCores ?? 0,
-            isDetailed: true,
-            onOpenDiagnostics: nil
+            isDetailed: true
         )
     }
 

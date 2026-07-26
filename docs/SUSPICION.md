@@ -27,8 +27,7 @@ observed or because a sampling gap invalidated the one in progress.
   precisely so you can disagree with it.
 - **Not an accusation about size.** Footprint size is not an input to any signal. A virtual
   machine holding six gigabytes flat and a browser spread over twenty helpers are both doing
-  their jobs, and the diagnostics window clears them by name with the reasons each signal
-  failed.
+  their jobs, and the engine clears them by name with the reasons each signal failed.
 - **Not an action.** Nothing in this product kills, suspends, renices, quits, or throttles
   anything. Activity Monitor is one click away for anyone who wants to intervene.
 - **Not a complete account of the machine.** The process surface covers processes this app is
@@ -153,11 +152,27 @@ and still cleared.
 
 Alongside the deterministic tests, `vitals-probe watch` runs the real engine against the real
 machine and reports every label it produces.
+The probe opts into process sampling explicitly, so it still observes the engine even though
+the shipped app's ticks no longer evaluate it - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
 See [PERFORMANCE.md](PERFORMANCE.md#suspicion-model-observation) for the recorded runs.
 
 ## If you think a label is wrong
 
-It might be. Open the diagnostics window: every label shows its firing signals with measured
-values and its observation window, and the largest groups that were considered and cleared are
-listed with the reason each signal failed. That is enough to judge the model's reasoning
-directly rather than take it on trust.
+**The current app shows no labels at all**, so in this version the question cannot arise in
+front of a reader.
+Both surfaces that displayed them - the dashboard's suspicion banner inside `ProcessPanel`, and
+the full evidence list in `DiagnosticsView` - are dormant. See
+[ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
+
+The engine itself is unchanged, but it is no longer evaluated on ordinary samples: with no
+surface to read a verdict, a shipped tick skips group history and S1-S4 entirely.
+It is preserved and still exercised - by the false-positive corpus, and by `vitals-probe watch`,
+which reconnects process sampling explicitly so a live run still measures the real engine
+against the real machine.
+Every label still carries
+its firing signals with measured values and its observation window, and `SuspicionReport` still
+records the largest groups that were considered and cleared with the reason each signal failed.
+That is asserted by the false-positive corpus in `SuspicionLevelTests`, so the model's reasoning
+stays verifiable in the test suite even while it has nowhere to show it.
+
+If the surfaces return, this is the contract they must keep.

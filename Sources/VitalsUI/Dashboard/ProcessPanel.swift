@@ -1,7 +1,14 @@
 import SwiftUI
 import VitalsCore
 
-/// "What's using this Mac" - a diagnostic surface, not a leaderboard.
+/// "What's using this Mac" - a diagnostic surface, not a leaderboard. **Not part of the
+/// shipped app.**
+///
+/// The dashboard no longer carries this panel, and its only remaining caller is the equally
+/// dormant `DiagnosticsView` - see
+/// [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-dormant-process-panel). It is kept
+/// whole and compiling because the surface is a considered design worth returning to; the
+/// design notes below describe that dormant surface, not current product behaviour.
 ///
 /// Two sort orders, because CPU and memory are separate questions with separate answers.
 /// Helpers rolled up, because a suite's real total is invisible per-PID. A readable number
@@ -19,7 +26,6 @@ struct ProcessPanel: View {
     let coreCount: Int
     /// Diagnostics gets the full unit explanation; the daily window gets the short form.
     var isDetailed: Bool = false
-    var onOpenDiagnostics: (() -> Void)?
 
     var body: some View {
         Panel(title: "What's using this Mac", accessory: AnyView(accessory)) {
@@ -46,25 +52,12 @@ struct ProcessPanel: View {
     }
 
     private var accessory: some View {
-        HStack(spacing: VitalsTheme.Spacing.row) {
-            VitalsSegmentedPicker(
-                label: "Sort processes by",
-                selection: $sortOrder,
-                title: \.label,
-                width: isCompact ? 118 : 140
-            )
-            if let onOpenDiagnostics {
-                Button(action: onOpenDiagnostics) {
-                    ControlLabel(
-                        title: "Details",
-                        systemImage: "list.bullet.rectangle",
-                        showsTitle: !isCompact
-                    )
-                }
-                .vitalsButton(.quiet)
-                .help("Open the diagnostics window")
-            }
-        }
+        VitalsSegmentedPicker(
+            label: "Sort processes by",
+            selection: $sortOrder,
+            title: \.label,
+            width: isCompact ? 118 : 140
+        )
     }
 }
 

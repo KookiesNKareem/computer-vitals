@@ -14,16 +14,20 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `SamplerCalculationTests` | CPU delta arithmetic, memory page arithmetic, the page-size and mach-timebase traps, network rate deltas, disk thresholds, byte formatting |
 | `QuotaParserTests` | both real `resetsAt` formats, absent reset times, credits present and absent, unsupported schema, malformed output, unrequested-provider filtering, unknown window kinds |
 | `ResetWordingTests` | every band of the countdown wording, including "resetting now" and no-reset-time |
-| `QuotaDegradationTests` | every degradation branch, last-good retention, manual floor, background cadence, exponential backoff and its recovery, a backoff holding back the query without disabling the control, refresh coalescing, provider scoping |
+| `QuotaDegradationTests` | every degradation branch, last-good retention, manual floor, background cadence, exponential backoff and its recovery, a backoff holding back the query without disabling the control, refresh coalescing, provider scoping, and an `env`-shebang quota tool under Finder's system-only `PATH` |
 | `ProcessGroupingTests` | rollup arithmetic, PID-reuse identity, the machine's per-process CPU ceiling, growth deltas, membership growth, both sort orders, permission honesty |
 | `SuspicionSignalTests` | each of S1-S4 at its exact threshold boundary, and the magnitude floors |
 | `SuspicionLevelTests` | the machine-health gate, level assignment, cleared groups, size-invariance |
 | `SuspicionHistoryTests` | too-young windows, gaps, gap recovery, starved sampling, a pass with no machine reading, process exit, membership replacement, bounded history |
 | `SuspicionFalsePositiveTests` | the acceptance corpus - see [SUSPICION.md](SUSPICION.md#how-this-is-verified) |
+| `DormantProcessSamplingTests` | an ordinary sample enumerates no processes and evaluates no suspicion, machine health and uptime survive the skip, and the preserved implementation still groups a real machine when reconnected - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
 | `VitalsThemeTests` | measured WCAG contrast for every ink tier and semantic hue, on every surface, in both contrast variants |
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
 | `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, the closing sentence following whether a reading is behind it, and which figures the card may draw and mark |
 | `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says when it has no cards, sort orders, manual-refresh discipline, preference persistence |
+| `VitalsScenesTests` | the app declares only the dashboard window and Settings, no diagnostics scene, route, or Command-D, and no process panel on the dashboard - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
+| `DashboardLayoutTests` | the deterministic 60/40 split measured after insets and the gap, the two-column threshold, a stale wide measurement clamped rather than overflowing, and the type-scale and hit-target floors |
+| `WindowActivationTests` | only launch and reopen may bring a window forward; sampling and refresh touch no AppKit |
 
 ## How determinism is achieved
 
@@ -47,6 +51,8 @@ against a fixture cannot prove the syscall works: that the host reports a plausi
 that a load average comes back in a sane range, that the disk sampler reads this volume, and
 that the process sampler can see the test process itself with a non-zero footprint. They assert
 plausibility, not specific values, so they hold on any Mac.
+`DormantProcessSamplingTests` reads the real machine for the same reason: an empty enumeration
+is only evidence the work was skipped if a reconnected one on the same Mac is not empty.
 
 ## Live verification with the probe
 
@@ -58,6 +64,12 @@ swift run vitals-probe processes         # CPU order
 swift run vitals-probe processes --memory
 swift run vitals-probe quota             # real tool, real windows, real wording
 ```
+
+`processes` and `watch` turn process sampling back on explicitly, because the shipped app leaves
+it disconnected - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
+That is what keeps their output a real reading of this machine rather than an empty table.
+`sample-cost` deliberately keeps the shipped default, so the cost it reports is the cost the app
+actually pays.
 
 ### Suspicion model observation
 
@@ -101,14 +113,30 @@ States worth reviewing as a set, because inconsistencies only show up in compari
 | Loading | the first second after launch - CPU and network read as absent, not zero |
 | Healthy dashboard | ordinary use |
 | Quota warning and critical | wait for a window to fall below 25% and 10% |
-| Quota tool missing | temporarily rename the tool on `PATH` |
-| Quota failing before any reading | point `PATH` at a stub that exits non-zero - the column names the failure, never "no providers are enabled" |
-| Narrow and compact | resize below 720 pt, then below 460 pt |
+| Quota tool missing | temporarily rename the installed tool - renaming it only on `PATH` is not enough, because discovery also searches the npm prefix and the bounded install directories |
+| Quota failing before any reading | replace the installed tool with a stub that exits non-zero - the column names the failure, never "no providers are enabled" |
+| Two-column split | at full width the quota column is exactly 60% and system 40% of the width left after the insets and the gap - `DashboardLayoutTests` asserts the arithmetic, this confirms it renders |
+| Responsive layout | inspect 1040 × 720, 700 × 760, and 440 pt wide; drag repeatedly through 721 → 719 pt and 461 → 459 pt, then wide → narrow → wide. The header and refresh control stay visible, 1040 pt remains two-column, narrower widths stack immediately, and no horizontal scroll appears. |
 | Increased contrast | `open -F --env CV_FORCE_HIGH_CONTRAST=1 'dist/Computer Vitals.app'` |
 | Reduced motion | System Settings › Accessibility › Display › Reduce motion |
 | Differentiate without colour | System Settings › Accessibility › Display › Differentiate without color |
 | No battery | a desktop Mac, or read the code path - the row is absent, never a zero gauge |
-| Diagnostics | Cmd-D |
+
+The dashboard is the app's only window, alongside Settings, and it carries two panels: quota and system health.
+`DiagnosticsView` and `ProcessPanel` are retained in the codebase but are not part of the shipped interface - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces).
+`VitalsScenesTests` guards that, and a review pass should confirm it in the built app too: the Window menu must list only Computer Vitals, Cmd-D must do nothing, and no process list may appear.
+The pre-retirement route inventory is recorded in
+[ARCHITECTURE.md](ARCHITECTURE.md#retirement-record).
+
+### Reviewing without stealing focus
+
+The app must never pull itself in front of the reader, so a review pass must not do it either.
+Do not drive the app with `activate`, `set frontmost to true`, or synthetic keystrokes: those *are* focus changes, and they make it impossible to tell whether the app raised itself or the automation did.
+Launch it with `open -g` so the window appears without activation, then read the result with `swift Scripts/capture-windows.swift`, which captures by window list rather than by focus.
+`WindowActivationTests` asserts the invariant in the source; this is how it is confirmed on screen.
+
+Confirm on screen that pressing the ordinary Refresh button leaves the frontmost application
+unchanged, and end the pass by terminating the app yourself rather than expecting it to exit.
 
 ## Accessibility checks
 
@@ -120,5 +148,5 @@ States worth reviewing as a set, because inconsistencies only show up in compari
   and a word; with Differentiate Without Color on, the accent level earns a symbol too.
 - Contrast is asserted numerically for both contrast variants rather than eyeballed.
 - Every interactive control has a keyboard path, a visible focus ring, and a hit target of at
-  least 24 pt.
+  least 30 pt, asserted by `DashboardLayoutTests`.
 - Gauge animation is disabled entirely under Reduce Motion.

@@ -130,9 +130,10 @@ public struct ProcessSurvey: Sendable {
     ///
     /// `proc_pid_rusage` returns EPERM for processes owned by another user, and
     /// Computer Vitals refuses to install a privileged helper or ask for an
-    /// admin password to get around that. The count is surfaced in diagnostics
-    /// rather than hidden, so the process list is never mistaken for a complete
-    /// account of the machine.
+    /// admin password to get around that. The count is carried here rather than
+    /// dropped, so a process list built from this model is never mistaken for a
+    /// complete account of the machine. Its only reader is the dormant diagnostics
+    /// view, so the shipped app does not display it today.
     public let unreadableProcessCount: Int
 
     public init(groups: [ProcessGroup], totalProcessCount: Int, unreadableProcessCount: Int) {

@@ -161,7 +161,11 @@ struct VitalsProbe {
     }
 
     static func printProcesses(sortOrder: ProcessSortOrder) async {
-        let sampler = SystemSampler()
+        // The probe is the tool for checking a sampler against reality, so it reconnects
+        // the dormant enumeration explicitly rather than inheriting the shipped app's
+        // `ProcessAnalysis.participatesInSampling` default, which would print an empty
+        // table on every machine. See `ProcessAnalysis`.
+        let sampler = SystemSampler(samplesProcesses: true)
         _ = await sampler.sample(now: Date())
         try? await Task.sleep(for: .seconds(2))
         let tick = await sampler.sample(now: Date())
@@ -244,6 +248,9 @@ struct VitalsProbe {
     // MARK: - Measurement
 
     static func measureSampleCost(iterations: Int) async {
+        // Deliberately the shipped default, unlike `processes` and `watch`: this figure is
+        // what the app actually pays per tick, so reconnecting the dormant enumeration here
+        // would overstate it.
         let sampler = SystemSampler()
         // Warm up so the figure is steady-state cost rather than first-touch cost.
         _ = await sampler.sample(now: Date())
@@ -300,7 +307,10 @@ struct VitalsProbe {
     /// during a real run, so "zero false strong-suspicion labels on a healthy machine"
     /// is a measurement rather than a claim.
     static func watch(minutes: Double, interval: Double) async {
-        let sampler = SystemSampler()
+        // Explicitly reconnected, like `processes`: with the shipped default this would
+        // feed empty group sets to the evaluator and report zero labels no matter what
+        // the machine was doing - a measurement of nothing.
+        let sampler = SystemSampler(samplesProcesses: true)
         var history = ProcessHistoryStore()
         let evaluator = SuspicionEvaluator()
         let deadline = Date().addingTimeInterval(minutes * 60)

@@ -78,7 +78,7 @@ Each sampler is small, has one job, and is separately testable.
 | Disk capacity | `URLResourceValues.volumeAvailableCapacityForImportantUsage` | `df -k` |
 
 **No thermal metric is collected.**
-There is no thermal sampler, no thermal field in the model, no thermal row in either window,
+There is no thermal sampler, no thermal field in the model, no thermal row in any window,
 no thermal setting, and no thermal test.
 Nothing calls `powermetrics`, `pmset -g therm`, `ProcessInfo.thermalState`, or the battery
 service's temperature key.
@@ -105,24 +105,28 @@ daemons.
 `/usr/bin/top` sees them only because it is installed setuid root.
 
 Computer Vitals will not install a privileged helper or ask for an admin password, so those
-processes are **absent from the process surface**, and the count of them is reported in the
-diagnostics window rather than hidden.
+processes are **absent from the process surface**.
 Machine-wide CPU and memory come from `host_statistics`, which needs no privilege, so the
 summary readings stay complete even though the per-process attribution below them does not.
-The diagnostics window says so in the product, because a list that silently omits a third of
-the machine would otherwise be mistaken for a complete account of it.
+The count of unreadable processes is carried on the model and rendered by `DiagnosticsView`,
+which is dormant - see [the dormant diagnostics view](#the-dormant-diagnostics-view) - so the
+current app does not surface that count anywhere.
 
 ## The one subprocess
 
 The scoped quota query is the only process this app spawns.
 
 - Launched with an argument array, never a shell string, so no interpolation path exists.
-- Absolute path resolved once at launch and pinned. Symlinks are left unresolved so a
-  package-manager update does not invalidate the pin.
+- Absolute path resolved once at launch and pinned: the user-level npm prefix first, then
+  `~/.local/bin`, the bounded Homebrew and system directories, and only then `PATH`, because a
+  Finder launch inherits a system-only `PATH` and would otherwise not find the tool at all.
+  Symlinks are left unresolved so a package-manager update does not invalidate the pin.
 - `--full` is never passed: it returns account identity the product does not need.
   `--allow-keychain-prompt` is never passed, so no system password dialog can appear.
 - Minimal environment, stdin closed, both pipes drained concurrently with a hard byte
-  ceiling, bounded timeout, terminated and then killed if it ignores the term.
+  ceiling, bounded timeout, terminated and then killed if it ignores the term. The child PATH
+  adds only the pinned tool's directory and the bounded Homebrew/local runtime locations:
+  Finder launches with a system-only PATH, while the npm entry point uses `env node`.
 - Never on the main thread.
 - An empty provider list never becomes an unscoped query: without `--provider` the tool
   would query every provider it knows, including the ones this product keeps disabled.
@@ -172,6 +176,13 @@ someone remembered.
 cannot appear with two different meanings in two different views.
 Thresholds and the state-to-style mapping are both pinned by tests.
 
+The two-column split is deterministic rather than flexible: above
+`Layout.twoColumnMinimumWidth` the quota column takes exactly
+`Layout.quotaColumnFraction` of the width left after the window insets and the gap between the
+columns, and system health takes the rest. Below that width the dashboard stacks into one
+column, and below `Layout.compactWidth` the system readings collapse to a compact strip.
+`DashboardLayoutTests` pins the arithmetic.
+
 ## App Sandbox is deliberately not enabled
 
 This is a considered deviation from the original plan, recorded here rather than left silent.
@@ -197,6 +208,58 @@ launch and on reopen.
 This is not hypothetical: with Cocoa state restoration active, quitting while the window was
 closed made the next launch restore *no windows*, leaving the app running with nothing on
 screen. A utility launched from Spotlight has to produce a window.
+
+`VitalsScenes` declares one `Window` and `Settings`, and nothing else.
+`VitalsScenesTests` asserts that, because a scene is what turns a view into a Window-menu entry, a keyboard shortcut, and a restoration entry all at once.
+
+## Dormant surfaces
+
+The shipped window is the dashboard: a quota column and a system-health column, and nothing else.
+Two built surfaces sit behind that line, retained but unreachable.
+
+### Retirement record
+
+Before the surfaces were disconnected, every end-user route to diagnostics was reproduced
+against the parent of the retirement commit and recorded here:
+
+| Route | Former behaviour |
+|---|---|
+| Dashboard header | The diagnostics icon called `openWindow` with the diagnostics scene identifier. |
+| "What's using this Mac" panel | Its **Details** button called the same `openWindow` route. |
+| Window menu | Declaring `Window("Diagnostics", …)` automatically exposed the scene as a window command. |
+| Command-D | The diagnostics `Window` scene owned this keyboard shortcut. |
+| Restoration | The declared scene gave Cocoa a diagnostics restoration entry; a previously open diagnostics window could return as part of scene restoration. |
+| Reopen / second launch | If diagnostics was already the only main window, the generic reopen delegate could keep or bring that candidate forward. It did not create diagnostics from a dashboard-only state, but it could re-expose an existing diagnostics candidate. |
+
+The dashboard controls and both of their help strings were removed, and the diagnostics
+`Window` declaration was removed rather than merely hidden. With only the dashboard `Window`
+scene left, the menu, shortcut, restoration, and reopen routes have no diagnostics window to
+target. Stale Cocoa window state is also rejected by `VitalsAppDelegate`.
+
+### The dormant diagnostics view
+
+`Sources/VitalsUI/Diagnostics/DiagnosticsView.swift` is **not part of the shipped app**.
+It has no scene, no control, no menu item, and no shortcut, so nothing a user can do brings it on screen.
+
+It held the full process list, machine context, disk capacity, and the evidence behind every assessment including the reasons a large healthy group was cleared.
+Re-adding its `Window` scene to `VitalsScenes` is the whole of what shipping it again would take.
+
+### The dormant process panel
+
+`Sources/VitalsUI/Dashboard/ProcessPanel.swift` - "What's using this Mac" - **is no longer on the dashboard**.
+Its only remaining caller is `DiagnosticsView`, which is itself dormant, so nothing in the shipped app constructs it.
+It still carries the suspicion banner, the roll-up of helper processes, and the in-product unit explanation; it stays in `Dashboard/` because that is where it belongs if it returns.
+
+The suspicion engine underneath both is untouched and still fully tested - see [SUSPICION.md](SUSPICION.md).
+
+It is no longer evaluated on ordinary samples, because nothing can display the result.
+`ProcessAnalysis.participatesInSampling` is the single switch: while it is false, a pass skips process enumeration, grouping, history recording, and the S1-S4 evaluation entirely, and uptime is read straight from the monotonic clock instead of from the process reading.
+That is what brought idle CPU under its budget - the dormant work was roughly 25x the cost of everything the dashboard actually displays; see [PERFORMANCE.md](PERFORMANCE.md).
+Turning it back on restores the full pass, and `DormantProcessSamplingTests` proves both directions: an ordinary sample enumerates nothing, and the preserved implementation still groups a real machine when reconnected.
+`vitals-probe processes` and `vitals-probe watch` are the reconnected callers: they pass the flag explicitly so the tool this project uses to check a sampler against reality keeps reading a real machine, while `sample-cost` and the app itself stay on the dormant default.
+
+Where the rest of `docs/` describes "the diagnostics window" or the process panel, read it as a description of these dormant surfaces rather than of current product behaviour.
+`VitalsScenesTests` fails if either is wired back into the dashboard or the scene graph without that being a deliberate decision.
 
 ## Storage boundaries
 
