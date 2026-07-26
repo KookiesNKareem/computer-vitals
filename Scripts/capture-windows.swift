@@ -1,7 +1,10 @@
 #!/usr/bin/env swift
 // Captures each Computer Vitals window to a PNG, for visual review.
 //
-//   swift Scripts/capture-windows.swift <output-directory> [window-title-filter]
+//   swift Scripts/capture-windows.swift <output-directory> [window-title-filter] [--pid N]
+//
+// `--pid` targets one specific process, which is how a freshly built bundle is reviewed
+// while an installed copy of the same app stays running and untouched.
 //
 // Enumerates the running app's on-screen windows and captures each one individually, so
 // a review image is the real window rather than a crop of the desktop. Review tooling
@@ -14,7 +17,12 @@
 import AppKit
 import Foundation
 
-let arguments = Array(CommandLine.arguments.dropFirst())
+var arguments = Array(CommandLine.arguments.dropFirst())
+var requestedPID: pid_t?
+if let flag = arguments.firstIndex(of: "--pid"), flag + 1 < arguments.count {
+    requestedPID = pid_t(arguments[flag + 1])
+    arguments.removeSubrange(flag...(flag + 1))
+}
 let outputDirectory = arguments.first ?? ".scratch"
 let titleFilter = arguments.count > 1 ? arguments[1] : nil
 try? FileManager.default.createDirectory(
@@ -22,9 +30,14 @@ try? FileManager.default.createDirectory(
 )
 
 let appName = "Computer Vitals"
-guard let app = NSWorkspace.shared.runningApplications.first(where: {
+let targetPID: pid_t
+if let requestedPID {
+    targetPID = requestedPID
+} else if let app = NSWorkspace.shared.runningApplications.first(where: {
     $0.localizedName == appName || $0.bundleIdentifier == "dev.josephchen.ComputerVitals"
-}) else {
+}) {
+    targetPID = app.processIdentifier
+} else {
     FileHandle.standardError.write(Data("\(appName) is not running; launch it first\n".utf8))
     exit(1)
 }
@@ -47,7 +60,7 @@ struct Target {
 
 let targets: [Target] = windows.compactMap { window in
     guard let ownerPID = window[kCGWindowOwnerPID as String] as? pid_t,
-          ownerPID == app.processIdentifier,
+          ownerPID == targetPID,
           let id = window[kCGWindowNumber as String] as? CGWindowID,
           let bounds = window[kCGWindowBounds as String] as? [String: Any],
           let width = bounds["Width"] as? Double,

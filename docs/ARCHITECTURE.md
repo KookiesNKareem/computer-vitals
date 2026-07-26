@@ -56,6 +56,14 @@ unless the status is `fresh`.
 A partial dashboard is the product working correctly.
 A blank or crashed window is the product broken.
 
+A retained value that is on screen is marked rather than obscured.
+The marking is a thin rule down the leading edge of the surface plus `NotCurrentBadge` - a
+shape and the words "not current" - with the same phrase appended to the accessibility label,
+so the state never rests on colour, on texture, or on sight alone.
+Nothing is ever painted over the figures and nothing is dimmed: a retained reading is the only
+number the reader has, and an unreadable one is worse than a marked one.
+`QuotaCardRenderingTests` renders the real views and measures that.
+
 ## Native sampling
 
 No system metric spawns a subprocess.

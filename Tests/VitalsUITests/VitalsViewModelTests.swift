@@ -179,6 +179,39 @@ final class VitalsViewModelTests: XCTestCase {
         XCTAssertTrue(note.contains("Showing the previous reading."), note)
     }
 
+    /// Having a retry time to name does not excuse the column from saying what is on screen
+    /// behind the line. It is the same closing sentence every other failure carries, and
+    /// leaving it off made the one branch that knows the most say the least.
+    func testARateLimitWithARetryTimeStillSaysWhatIsOnScreen() async {
+        let clock = SyntheticClock()
+        let store = InMemoryPreferenceStore(VitalsPreferences(hasCompletedSetup: true))
+        let runner = SequencedQuotaRunner(
+            outcomes: [.success(Data(UIFixtures.healthyQuotaJSON.utf8))]
+        )
+        let model = VitalsViewModel(
+            engine: VitalsEngine(quotaRunner: runner, clock: clock),
+            preferenceStore: store,
+            clock: clock
+        )
+        await model.refresh()
+
+        var module = model.quotaModule
+        module.fail(.rateLimited(retryAt: clock.now.addingTimeInterval(300)))
+
+        let state = QuotaColumnState.resolve(
+            module: module,
+            providers: model.providerCards,
+            hasEnabledProviders: model.hasEnabledProviders
+        )
+        guard case let .cards(note) = state, let note else {
+            return XCTFail("expected retained cards with a failure line, got \(state)")
+        }
+        XCTAssertTrue(note.contains("rate limiting"), note)
+        XCTAssertTrue(note.contains("Retrying at"), note)
+        XCTAssertTrue(note.contains("Showing the previous reading."), note)
+        XCTAssertFalse(note.contains(".Showing"), "the sentences have run together: \(note)")
+    }
+
     /// Before anything has been attempted the column waits, and says so without blaming
     /// anything.
     func testLoadingBeforeTheFirstAttemptSaysItIsReading() {

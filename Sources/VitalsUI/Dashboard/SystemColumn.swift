@@ -32,22 +32,40 @@ struct SystemColumn: View {
                         NetworkRow(network: metrics.network)
                     }
                 }
-                .staleValue(module.isShowingStaleValue)
             } else {
                 // System readings need no credential and no network, so this state lasts only
                 // until the first sample lands.
                 QuietNote(text: "Reading system metrics…")
             }
         }
+        // The rule goes on the panel rather than on the rows: the panel's own padding is
+        // what keeps a marker off the readings it is marking.
+        .marksReadingNotCurrent(
+            marksNotCurrent, cornerRadius: VitalsTheme.Layout.panelCorner
+        )
+        .accessibilityValue(marksNotCurrent ? NotCurrentMark.spoken : "")
     }
 
+    private var marksNotCurrent: Bool { module.isShowingStaleValue }
+
+    /// The panel's title-line accessory: the marking, or the machine.
+    ///
+    /// One or the other, never both. This column is 40% of the window, so at the narrower
+    /// two-column widths a badge and a brand line together have nowhere to go but into each
+    /// other. The badge wins while it is there: which Mac this is does not change, and
+    /// whether these numbers are current does.
     private var subtitle: AnyView? {
-        guard let metrics = module.value, !isCompact else { return nil }
+        guard let metrics = module.value else { return nil }
+        if marksNotCurrent { return AnyView(NotCurrentBadge()) }
+        guard !isCompact else { return nil }
         let version = ProcessInfo.processInfo.operatingSystemVersion
         return AnyView(
-            Text("\(metrics.topology.brand) · macOS \(version.majorVersion).\(version.minorVersion)")
-                .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
-                .foregroundStyle(palette.ink4)
+            Text(
+                "\(metrics.topology.brand) · macOS "
+                    + "\(version.majorVersion).\(version.minorVersion)"
+            )
+            .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+            .foregroundStyle(palette.ink4)
         )
     }
 }

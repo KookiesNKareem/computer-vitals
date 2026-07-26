@@ -76,7 +76,10 @@ enum QuotaColumnState: Equatable {
             }
             let formatter = DateFormatter()
             formatter.timeStyle = .short
-            return "The provider is rate limiting. Retrying at \(formatter.string(from: retryAt))."
+            // The closing sentence is not optional just because there is a retry time to
+            // name: whether anything is behind the line is the reader's actual question.
+            return "The provider is rate limiting. Retrying at "
+                + "\(formatter.string(from: retryAt)). " + fallback
         }
     }
 }
@@ -112,11 +115,22 @@ struct QuotaColumn: View {
                     symbolOverride: "info.circle"
                 )
             case let .noReadingYet(note):
-                QuietNote(text: note, severity: Severity.module(module.status))
+                // Signed out is the one status here that resolves to `notable`, which draws
+                // no symbol of its own - leaving the only informational state in the panel
+                // without the shape its siblings all have. It gets the same symbol the
+                // per-provider signed-out line uses, because it is the same state.
+                QuietNote(
+                    text: note,
+                    severity: Severity.module(module.status),
+                    symbolOverride: module.status == .signedOut
+                        ? "person.crop.circle.badge.questionmark" : nil
+                )
             case let .noWindowsReturned(note):
                 QuietNote(text: note, severity: .notable, symbolOverride: "info.circle")
             case let .cards(note):
-                VStack(spacing: VitalsTheme.Spacing.element) {
+                // Leading, like everything else in the panel. Centred, the module's own
+                // line sat visibly off-axis from the cards it belongs to.
+                VStack(alignment: .leading, spacing: VitalsTheme.Spacing.element) {
                     ForEach(providers) { provider in
                         ProviderCard(
                             provider: provider,
@@ -247,7 +261,9 @@ struct ProviderCard: View {
         }
         // A per-provider problem does not make the module stale, so the card has to mark its
         // own retained numbers: nothing else on screen would say they are not current.
-        .staleValue(display.marksReadingNotCurrent)
+        .marksReadingNotCurrent(
+            display.marksReadingNotCurrent, cornerRadius: VitalsTheme.Layout.cardCorner
+        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityHeader)
     }
@@ -268,7 +284,24 @@ struct ProviderCard: View {
         )
     }
 
+    /// The badge sits on the title line when there is room for it and drops to a line of its
+    /// own when there is not.
+    ///
+    /// Measured rather than switched on `isCompact`: the card is laid out in the *column*,
+    /// which is 60% of the window, so a window well above the compact threshold still hands
+    /// this row a width the badge cannot share. Left on the title line there, it squeezed
+    /// the provider's own name into a mid-word wrap - "Co / dex".
     private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            titleRow(showsBadgeInline: true)
+            VStack(alignment: .leading, spacing: VitalsTheme.Spacing.tight) {
+                titleRow(showsBadgeInline: false)
+                if display.marksReadingNotCurrent { NotCurrentBadge() }
+            }
+        }
+    }
+
+    private func titleRow(showsBadgeInline: Bool) -> some View {
         HStack(alignment: .center, spacing: VitalsTheme.Spacing.element) {
             if showsReading, let headline = provider.headlineWindow, !isCompact {
                 ZStack {
@@ -304,7 +337,11 @@ struct ProviderCard: View {
                     MicroLabel(text: headline.label)
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: VitalsTheme.Spacing.tight)
+            // The words for the marker rule. The module can be fresh while this one provider
+            // is not, in which case nothing else on screen - not even the header's freshness
+            // readout - would say so.
+            if display.marksReadingNotCurrent, showsBadgeInline { NotCurrentBadge() }
         }
     }
 
@@ -319,11 +356,12 @@ struct ProviderCard: View {
         }
     }
 
-    private var accessibilityHeader: String {
+    /// Internal rather than private so a test can read the sentence VoiceOver is given.
+    var accessibilityHeader: String {
         var parts = [provider.label]
         if let plan = provider.plan { parts.append("plan \(plan)") }
         if let note = statusNote { parts.append(note.spoken) }
-        if display.marksReadingNotCurrent { parts.append("reading is not current") }
+        if display.marksReadingNotCurrent { parts.append(NotCurrentMark.spoken) }
         return parts.joined(separator: ", ")
     }
 }

@@ -111,8 +111,8 @@ final class ProviderStatusNoteTests: XCTestCase {
     }
 
     /// The marking follows the figures, not the module. A card with nothing on it but "Not
-    /// signed in." is a perfectly current sentence: dimming it and hatching it inside a stale
-    /// module would mark a reading that is not there.
+    /// signed in." is a perfectly current sentence: marking it inside a stale module would
+    /// put a "not current" badge on a reading that is not there.
     func testACardWithNoFigureIsNeverMarkedNotCurrent() {
         for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .authRequired, .failed] {
             XCTAssertFalse(
@@ -124,5 +124,50 @@ final class ProviderStatusNoteTests: XCTestCase {
             display(.authRequired, hasReading: true, moduleIsStale: true).marksReadingNotCurrent,
             "a signed-out provider draws no figure, so it has nothing to mark either"
         )
+    }
+
+    // MARK: - How a marked reading says so
+
+    /// The marking is a rule, a shape, and a word - never a texture over the figures, and
+    /// never a hue on its own. The rule and the badge are drawn from these three values, so
+    /// a marked card cannot end up with a colour and nothing to read.
+    func testTheNotCurrentMarkingCarriesAShapeAWordAndSomethingSpoken() {
+        XCTAssertFalse(NotCurrentMark.symbolName.isEmpty)
+        XCTAssertFalse(NotCurrentMark.label.isEmpty)
+        XCTAssertFalse(NotCurrentMark.spoken.isEmpty)
+    }
+
+    /// The badge is silent to VoiceOver, so the phrase has to reach the reader through the
+    /// card's own label instead. A marked card that says nothing when it is read aloud
+    /// conveys its state by sight alone.
+    @MainActor
+    func testAMarkedCardSpeaksThatItIsNotCurrent() {
+        let marked = ProviderCard(
+            provider: ProviderQuota(
+                provider: .codex,
+                label: "Codex",
+                source: nil,
+                plan: "prolite",
+                windows: [
+                    QuotaWindow(
+                        id: "w",
+                        label: "week",
+                        kind: .weekly,
+                        percentRemaining: 68,
+                        percentUsed: 32,
+                        resetsAt: nil
+                    )
+                ],
+                credits: nil,
+                status: .stale,
+                refreshedAt: nil,
+                message: nil
+            ),
+            now: Date(timeIntervalSince1970: 1_780_000_000),
+            isStale: false,
+            isCompact: false
+        )
+        let spokenHeader = marked.accessibilityHeader
+        XCTAssertTrue(spokenHeader.contains(NotCurrentMark.spoken), spokenHeader)
     }
 }
