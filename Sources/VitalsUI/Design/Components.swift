@@ -12,13 +12,24 @@ struct Panel<Content: View>: View {
     let title: String
     /// Optional trailing content: a segmented control, a count, an action.
     var accessory: AnyView?
+    /// What VoiceOver announces on entering, when the title alone does not carry the
+    /// container's state. A value would not do: this element already declares
+    /// `.accessibilityElement(children: .contain)`, and a container's state has to travel
+    /// in its label to be announced reliably.
+    var spokenLabel: String?
     @ViewBuilder var content: Content
 
     @Environment(\.vitalsPalette) private var palette
 
-    init(title: String, accessory: AnyView? = nil, @ViewBuilder content: () -> Content) {
+    init(
+        title: String,
+        accessory: AnyView? = nil,
+        spokenLabel: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.accessory = accessory
+        self.spokenLabel = spokenLabel
         self.content = content()
     }
 
@@ -46,7 +57,7 @@ struct Panel<Content: View>: View {
         )
         // A labelled container, so VoiceOver announces what it is entering.
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(spokenLabel ?? title)
     }
 }
 
@@ -146,48 +157,83 @@ struct RingGauge: View {
     }
 }
 
-/// Marks a value the app cannot stand behind as current.
+/// What a reading the app cannot stand behind as current is called, in one place.
 ///
-/// A diagonal hatch plus dimming, so staleness carries a texture as well as an opacity -
-/// opacity alone is not perceivable as a state, and colour alone is not acceptable either.
-struct StaleOverlay: ViewModifier {
-    let isStale: Bool
+/// A pure value so the words are pinned by a test rather than typed into a view body, and
+/// so the badge on screen and the phrase VoiceOver speaks can never drift apart.
+enum NotCurrentMark {
+    /// The shape, so the state is not carried by hue alone.
+    static let symbolName = "clock.badge.exclamationmark"
+    /// The words, so it is not carried by shape and hue alone either.
+    static let label = "not current"
+    /// What the enclosing element's accessibility label appends.
+    static let spoken = "reading is not current"
+}
+
+/// Names a retained reading in words, beside the figures it applies to.
+///
+/// Deliberately silent to VoiceOver: the enclosing card or panel speaks
+/// `NotCurrentMark.spoken` as part of its own label, and a badge that also announced
+/// itself would say the same thing twice.
+struct NotCurrentBadge: View {
+    @Environment(\.vitalsPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: ControlMetrics.iconLabelGap) {
+            Image(systemName: NotCurrentMark.symbolName)
+                .font(.system(size: VitalsTheme.FontSize.caption, weight: .medium))
+            Text(NotCurrentMark.label.uppercased())
+                .font(VitalsTheme.label(VitalsTheme.FontSize.caption))
+                .tracking(VitalsTheme.Tracking.label)
+        }
+        .foregroundStyle(palette.warning)
+        // Never truncated or wrapped: the marking is the point, and a half-drawn one is
+        // worse than none. The provider's own label yields the width instead.
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
+/// Marks the figures the app cannot stand behind as current.
+///
+/// One thin rule down the leading edge, and nothing at all on top of the numbers. An
+/// earlier version drew a diagonal hatch over the whole card and dimmed it to 60%, which
+/// made a perfectly good retained reading unreadable - the reader opened the window for
+/// those percentages, and a retained one is the only figure they have. Texture is not a
+/// statement in any case: the words come from `NotCurrentBadge` and from the quiet line
+/// under the figures, and the accessibility label speaks them.
+struct NotCurrentMarking: ViewModifier {
+    let marks: Bool
+    /// The radius of the surface being marked, so the rule follows its corners instead of
+    /// squaring them off. No default: a call site that guessed zero here would square off
+    /// its own rounded background.
+    let cornerRadius: CGFloat
+
     @Environment(\.vitalsPalette) private var palette
 
     func body(content: Content) -> some View {
         content
-            .opacity(isStale ? 0.6 : 1)
             .overlay {
-                if isStale {
-                    HatchPattern()
-                        .foregroundStyle(palette.warning.opacity(0.16))
+                if marks {
+                    // The clip is on the rule, not on the content: it exists only to round
+                    // the rule's own ends, and nothing here should reshape what it marks.
+                    Rectangle()
+                        .fill(palette.warning)
+                        .frame(width: VitalsTheme.Layout.markerRuleWidth)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
     }
 }
 
 extension View {
-    func staleValue(_ isStale: Bool) -> some View {
-        modifier(StaleOverlay(isStale: isStale))
-    }
-}
-
-/// Diagonal hatching, drawn rather than imaged so it scales with the window.
-private struct HatchPattern: View {
-    var body: some View {
-        Canvas { context, size in
-            let spacing: CGFloat = 6
-            var path = Path()
-            var offset: CGFloat = -size.height
-            while offset < size.width {
-                path.move(to: CGPoint(x: offset, y: size.height))
-                path.addLine(to: CGPoint(x: offset + size.height, y: 0))
-                offset += spacing
-            }
-            context.stroke(path, with: .color(.white), lineWidth: 1)
-        }
-        .accessibilityHidden(true)
+    /// - Parameter cornerRadius: the radius of the surface underneath, so the marker rule
+    ///   is clipped to it rather than overhanging a rounded corner.
+    func marksReadingNotCurrent(_ marks: Bool, cornerRadius: CGFloat) -> some View {
+        modifier(NotCurrentMarking(marks: marks, cornerRadius: cornerRadius))
     }
 }
 

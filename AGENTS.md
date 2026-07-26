@@ -40,6 +40,19 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
   without a surface to justify it; `DormantProcessSamplingTests` guards both directions.
   `vitals-probe processes` and `watch` opt in explicitly so they still read a real machine;
   `sample-cost` and the app keep the dormant default.
+- **A `Canvas`'s own drawing commands ignore `foregroundStyle`.** `context.stroke(path, with:
+  .color(...))` is an explicit shading, so a `.foregroundStyle(...)` on the `Canvas` view is
+  dead. That is how a stale-marking hatch meant to be warning-tinted at 16% shipped as opaque
+  white stripes across the Codex card. Use `.foreground` shading when the environment's style
+  is what you want, and render the view to pixels before believing it.
+- **A reading that is not current is marked, never veiled.** One thin leading rule plus the
+  `NotCurrentBadge` word and shape, resolved through `NotCurrentMark`; nothing is ever painted
+  over the figures and nothing is dimmed. `QuotaCardRenderingTests` renders the real views and
+  measures them, so a treatment that obscures a quota figure fails the suite rather than the
+  reader. The contract is in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#failure-is-a-value-not-an-exception); the fixture
+  dump that shows every state and width is in
+  [docs/TESTING.md](docs/TESTING.md#reviewing-the-interface).
 - **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
   both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
   guards this - a background utility that jumps in front of the reader is a defect.

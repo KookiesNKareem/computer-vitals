@@ -55,8 +55,8 @@ shows a one-line hint and every system reading keeps working.
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it is put together, which native API backs each metric, and the three unit traps that have regression tests |
 | [PRIVACY.md](docs/PRIVACY.md) | What is read, what is not, and what is stored |
 | [SUSPICION.md](docs/SUSPICION.md) | The assessment model, its thresholds, and what its labels do not mean |
-| [BUILDING.md](docs/BUILDING.md) | Toolchain, build, probe, and how to reach each interface state |
-| [TESTING.md](docs/TESTING.md) | What is covered, how determinism is achieved, and how to verify against Activity Monitor |
+| [BUILDING.md](docs/BUILDING.md) | Toolchain, build, the app bundle, and the probe |
+| [TESTING.md](docs/TESTING.md) | What is covered, how determinism is achieved, how to verify against Activity Monitor, and how to reach each interface state |
 | [PACKAGING.md](docs/PACKAGING.md) | The bundle, signing, launch behaviour, and uninstall |
 | [PERFORMANCE.md](docs/PERFORMANCE.md) | Every budget, the command that measures it, and the measured result |
 

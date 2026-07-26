@@ -116,5 +116,9 @@ public enum VitalsTheme {
         public static let gaugeLineWidth: CGFloat = 4
         /// Rail thickness, identical for quota and system readings.
         public static let railHeight: CGFloat = 3
+        /// The marker rule down the leading edge of a reading that is not current. A hair
+        /// over the structural hairline so it registers as a mark rather than as a border,
+        /// and no thicker, because it sits beside figures rather than in front of them.
+        public static let markerRuleWidth: CGFloat = 2
     }
 }

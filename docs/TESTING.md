@@ -23,9 +23,10 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `DormantProcessSamplingTests` | an ordinary sample enumerates no processes and evaluates no suspicion, machine health and uptime survive the skip, and the preserved implementation still groups a real machine when reconnected - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
 | `VitalsThemeTests` | measured WCAG contrast for every ink tier and semantic hue, on every surface, in both contrast variants |
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
-| `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, the closing sentence following whether a reading is behind it, and which figures the card may draw and mark |
-| `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says when it has no cards, sort orders, manual-refresh discipline, preference persistence |
+| `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, the closing sentence following whether a reading is behind it, which figures the card may draw and mark, and that both marked surfaces - the card and the system panel - speak the state rather than only showing it |
+| `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says with no cards and with a failure line over retained ones, sort orders, manual-refresh discipline, preference persistence |
 | `VitalsScenesTests` | the app declares only the dashboard window and Settings, no diagnostics scene, route, or Command-D, and no process panel on the dashboard - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
+| `QuotaCardRenderingTests` | the quota column rendered offscreen in every state and at every width it is given, measured rather than eyeballed: no repeating texture over the figures, no veil or dim over the ink, and marking a card as not current draws a rule down its leading edge while reflowing none of the text already on it |
 | `DashboardLayoutTests` | the deterministic 60/40 split measured after insets and the gap, the two-column threshold, a stale wide measurement clamped rather than overflowing, and the type-scale and hit-target floors |
 | `WindowActivationTests` | only launch and reopen may bring a window forward; sampling and refresh touch no AppKit |
 
@@ -104,6 +105,21 @@ Build, run, and capture each window:
 open -F 'dist/Computer Vitals.app'
 swift Scripts/capture-windows.swift .review
 ```
+
+What the capture script needs from this Mac is in [BUILDING.md](BUILDING.md#reviewing-the-interface).
+
+The quota states that need a provider to misbehave are reachable without one. This writes the
+whole set - fresh, per-provider stale, rate-limited, failed and signed out, module stale, module
+rate-limited, module signed out both with a reading behind it and with none, tool missing, no
+providers enabled, no reading yet, and no windows returned - at every width the column is given,
+as PNGs to look through side by side:
+
+```bash
+CV_QUOTA_FIXTURE_DIR=.review/states swift test --filter QuotaCardRenderingTests
+```
+
+`swift Scripts/capture-windows.swift .review --pid N` captures one specific process, which is
+how a freshly built bundle is reviewed while an installed copy keeps running untouched.
 
 States worth reviewing as a set, because inconsistencies only show up in comparison:
 

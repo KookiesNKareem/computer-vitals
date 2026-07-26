@@ -14,7 +14,7 @@ struct SystemColumn: View {
     @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
-        Panel(title: "System", accessory: subtitle) {
+        Panel(title: Self.title, accessory: subtitle, spokenLabel: accessibilityHeader) {
             if let metrics = module.value {
                 VStack(spacing: VitalsTheme.Spacing.element) {
                     // Disk earns a row on the daily window only when free space is genuinely
@@ -32,22 +32,51 @@ struct SystemColumn: View {
                         NetworkRow(network: metrics.network)
                     }
                 }
-                .staleValue(module.isShowingStaleValue)
             } else {
                 // System readings need no credential and no network, so this state lasts only
                 // until the first sample lands.
                 QuietNote(text: "Reading system metrics…")
             }
         }
+        // The rule goes on the panel rather than on the rows: the panel's own padding is
+        // what keeps a marker off the readings it is marking.
+        .marksReadingNotCurrent(
+            marksNotCurrent, cornerRadius: VitalsTheme.Layout.panelCorner
+        )
     }
 
+    private static let title = "System"
+
+    private var marksNotCurrent: Bool { module.isShowingStaleValue }
+
+    /// The sentence the panel is announced with, the way `ProviderCard.accessibilityHeader`
+    /// is: the badge that carries this on screen is hidden from VoiceOver, so the state has
+    /// to reach the reader through the container's own label.
+    ///
+    /// Internal rather than private so a test can read what VoiceOver is given.
+    var accessibilityHeader: String {
+        guard marksNotCurrent else { return Self.title }
+        return "\(Self.title), \(NotCurrentMark.spoken)"
+    }
+
+    /// The panel's title-line accessory: the marking, or the machine.
+    ///
+    /// One or the other, never both. This column is 40% of the window, so at the narrower
+    /// two-column widths a badge and a brand line together have nowhere to go but into each
+    /// other. The badge wins while it is there: which Mac this is does not change, and
+    /// whether these numbers are current does.
     private var subtitle: AnyView? {
-        guard let metrics = module.value, !isCompact else { return nil }
+        guard let metrics = module.value else { return nil }
+        if marksNotCurrent { return AnyView(NotCurrentBadge()) }
+        guard !isCompact else { return nil }
         let version = ProcessInfo.processInfo.operatingSystemVersion
         return AnyView(
-            Text("\(metrics.topology.brand) · macOS \(version.majorVersion).\(version.minorVersion)")
-                .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
-                .foregroundStyle(palette.ink4)
+            Text(
+                "\(metrics.topology.brand) · macOS "
+                    + "\(version.majorVersion).\(version.minorVersion)"
+            )
+            .font(VitalsTheme.text(VitalsTheme.FontSize.caption))
+            .foregroundStyle(palette.ink4)
         )
     }
 }
