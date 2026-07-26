@@ -14,7 +14,7 @@ struct SystemColumn: View {
     @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
-        Panel(title: "System", accessory: subtitle) {
+        Panel(title: Self.title, accessory: subtitle, spokenLabel: accessibilityHeader) {
             if let metrics = module.value {
                 VStack(spacing: VitalsTheme.Spacing.element) {
                     // Disk earns a row on the daily window only when free space is genuinely
@@ -43,10 +43,21 @@ struct SystemColumn: View {
         .marksReadingNotCurrent(
             marksNotCurrent, cornerRadius: VitalsTheme.Layout.panelCorner
         )
-        .accessibilityValue(marksNotCurrent ? NotCurrentMark.spoken : "")
     }
 
+    private static let title = "System"
+
     private var marksNotCurrent: Bool { module.isShowingStaleValue }
+
+    /// The sentence the panel is announced with, the way `ProviderCard.accessibilityHeader`
+    /// is: the badge that carries this on screen is hidden from VoiceOver, so the state has
+    /// to reach the reader through the container's own label.
+    ///
+    /// Internal rather than private so a test can read what VoiceOver is given.
+    var accessibilityHeader: String {
+        guard marksNotCurrent else { return Self.title }
+        return "\(Self.title), \(NotCurrentMark.spoken)"
+    }
 
     /// The panel's title-line accessory: the marking, or the machine.
     ///

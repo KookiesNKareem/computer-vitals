@@ -105,6 +105,21 @@ final class QuotaCardRenderingTests: XCTestCase {
         }
     }
 
+    /// The other direction: nothing over the figures still has to leave something to see.
+    /// The rule is clipped to the card's own corner radius, so it is easy to clip away
+    /// entirely and end up with a marking that only VoiceOver can find.
+    @MainActor
+    func testAMarkedCardDrawsItsMarkerRule() throws {
+        let unmarked = try Self.renderCard(status: .fresh, moduleIsStale: false)
+        for (name, status, moduleIsStale) in Self.markedStates {
+            let marked = try Self.renderCard(status: status, moduleIsStale: moduleIsStale)
+            XCTAssertGreaterThan(
+                marked.leadingEdgeMeanLuminance, unmarked.leadingEdgeMeanLuminance * 2,
+                "\(name): the marker rule is not reaching the card's leading edge"
+            )
+        }
+    }
+
     /// Increased contrast raises every hue and hairline. The marking must stay restrained
     /// there too, rather than becoming the loudest thing on the card.
     @MainActor
@@ -327,18 +342,6 @@ struct QuotaColumnFixture {
         )
     }
 
-    /// The same card with only the marking changed, so a height comparison between the two
-    /// isolates what marking costs. A stale *module* rather than a stale provider, because
-    /// that adds the badge without also adding a line of explanation underneath.
-    static func marking(marks: Bool) -> QuotaColumnFixture {
-        QuotaColumnFixture(
-            name: marks ? "marked" : "unmarked",
-            module: snapshot(marks ? .stale(.toolFailed) : .fresh),
-            providers: [provider(.fresh)],
-            hasEnabledProviders: true
-        )
-    }
-
     static let all: [QuotaColumnFixture] = [
         QuotaColumnFixture(
             name: "fresh",
@@ -431,23 +434,32 @@ private struct Raster {
     private let image: CGImage
 
     init(_ image: CGImage) throws {
-        self.image = image
-        width = image.width
-        height = image.height
+        let width = image.width
+        let height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let context = try XCTUnwrap(
-            CGContext(
-                data: &pixels,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-            ),
-            "could not build a bitmap context"
-        )
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // The buffer is handed over inside `withUnsafeMutableBytes` rather than as `&pixels`:
+        // an inout-to-pointer conversion is only valid for the call it is written in, so a
+        // context built that way would draw into a pointer that is already dangling. It would
+        // not crash - it would leave every luminance zero, and a measurement of nothing
+        // compares equal to a measurement of nothing.
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(
+                CGContext(
+                    data: buffer.baseAddress,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+                ),
+                "could not build a bitmap context"
+            )
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        self.image = image
+        self.width = width
+        self.height = height
         luminance = stride(from: 0, to: pixels.count, by: 4).map { (index: Int) -> Double in
             let red: Double = Double(pixels[index]) / 255
             let green: Double = Double(pixels[index + 1]) / 255
@@ -484,6 +496,23 @@ private struct Raster {
             wasInk = isInk
         }
         return bands
+    }
+
+    /// The strip the marker rule occupies, in rendered pixels rather than points.
+    private static var leadingEdgeColumns: Int { Int(VitalsTheme.Layout.markerRuleWidth * 2) }
+
+    /// Mean luminance down the leading edge, which is the only place the marker rule is
+    /// drawn - so an absent rule reads here as surface.
+    var leadingEdgeMeanLuminance: Double {
+        let columns = min(Self.leadingEdgeColumns, width)
+        guard columns > 0, height > 0 else { return 0 }
+        var total = 0.0
+        for row in 0..<height {
+            for column in 0..<columns {
+                total += luminance[row * width + column]
+            }
+        }
+        return total / Double(height * columns)
     }
 
     /// Runs of consecutive bright pixels per row, which is what a stripe pattern inflates.

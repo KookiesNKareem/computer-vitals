@@ -178,4 +178,48 @@ final class ProviderStatusNoteTests: XCTestCase {
         let spokenHeader = marked.accessibilityHeader
         XCTAssertTrue(spokenHeader.contains(NotCurrentMark.spoken), spokenHeader)
     }
+
+    /// The same guarantee for the other marked surface. The system panel carries the state
+    /// on a container, whose label is what VoiceOver announces on entering it - a value on a
+    /// `.contain` element is not reliably read at all, so the phrase belongs in the label
+    /// beside the panel's title.
+    @MainActor
+    func testAMarkedSystemPanelSpeaksThatItIsNotCurrent() {
+        XCTAssertEqual(systemColumn(isStale: false).accessibilityHeader, "System")
+
+        let spokenHeader = systemColumn(isStale: true).accessibilityHeader
+        XCTAssertTrue(spokenHeader.contains("System"), spokenHeader)
+        XCTAssertTrue(spokenHeader.contains(NotCurrentMark.spoken), spokenHeader)
+    }
+
+    @MainActor
+    private func systemColumn(isStale: Bool) -> SystemColumn {
+        SystemColumn(
+            module: Module(
+                value: SystemMetrics(
+                    topology: CPUTopology(
+                        brand: "Apple M4 Pro",
+                        performanceCores: 10,
+                        efficiencyCores: 4,
+                        logicalCores: 14
+                    ),
+                    cpu: CPULoad(
+                        busyPercent: 12,
+                        userPercent: 8,
+                        systemPercent: 4,
+                        loadAverage: (one: 1.5, five: 1.2, fifteen: 1.1)
+                    ),
+                    memory: nil,
+                    battery: nil,
+                    network: nil,
+                    disk: nil,
+                    processes: .empty
+                ),
+                sampledAt: Date(timeIntervalSince1970: 1_780_000_000),
+                status: isStale ? .stale(.toolFailed) : .fresh
+            ),
+            isCompact: false,
+            criticalDisk: nil
+        )
+    }
 }

@@ -12,13 +12,24 @@ struct Panel<Content: View>: View {
     let title: String
     /// Optional trailing content: a segmented control, a count, an action.
     var accessory: AnyView?
+    /// What VoiceOver announces on entering, when the title alone does not carry the
+    /// container's state. A value would not do: this element already declares
+    /// `.accessibilityElement(children: .contain)`, and a container's state has to travel
+    /// in its label to be announced reliably.
+    var spokenLabel: String?
     @ViewBuilder var content: Content
 
     @Environment(\.vitalsPalette) private var palette
 
-    init(title: String, accessory: AnyView? = nil, @ViewBuilder content: () -> Content) {
+    init(
+        title: String,
+        accessory: AnyView? = nil,
+        spokenLabel: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.accessory = accessory
+        self.spokenLabel = spokenLabel
         self.content = content()
     }
 
@@ -46,7 +57,7 @@ struct Panel<Content: View>: View {
         )
         // A labelled container, so VoiceOver announces what it is entering.
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(spokenLabel ?? title)
     }
 }
 
@@ -194,30 +205,34 @@ struct NotCurrentBadge: View {
 struct NotCurrentMarking: ViewModifier {
     let marks: Bool
     /// The radius of the surface being marked, so the rule follows its corners instead of
-    /// squaring them off.
-    var cornerRadius: CGFloat = 0
+    /// squaring them off. No default: a call site that guessed zero here would square off
+    /// its own rounded background.
+    let cornerRadius: CGFloat
 
     @Environment(\.vitalsPalette) private var palette
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .leading) {
+            .overlay {
                 if marks {
+                    // The clip is on the rule, not on the content: it exists only to round
+                    // the rule's own ends, and nothing here should reshape what it marks.
                     Rectangle()
                         .fill(palette.warning)
                         .frame(width: VitalsTheme.Layout.markerRuleWidth)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
 
 extension View {
     /// - Parameter cornerRadius: the radius of the surface underneath, so the marker rule
     ///   is clipped to it rather than overhanging a rounded corner.
-    func marksReadingNotCurrent(_ marks: Bool, cornerRadius: CGFloat = 0) -> some View {
+    func marksReadingNotCurrent(_ marks: Bool, cornerRadius: CGFloat) -> some View {
         modifier(NotCurrentMarking(marks: marks, cornerRadius: cornerRadius))
     }
 }
