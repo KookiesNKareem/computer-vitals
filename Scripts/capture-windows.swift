@@ -19,9 +19,22 @@ import Foundation
 
 var arguments = Array(CommandLine.arguments.dropFirst())
 var requestedPID: pid_t?
-if let flag = arguments.firstIndex(of: "--pid"), flag + 1 < arguments.count {
-    requestedPID = pid_t(arguments[flag + 1])
+if let flag = arguments.firstIndex(of: "--pid") {
+    guard flag + 1 < arguments.count,
+          let parsedPID = pid_t(arguments[flag + 1]),
+          parsedPID > 0
+    else {
+        FileHandle.standardError.write(
+            Data("--pid requires a positive 32-bit process identifier\n".utf8)
+        )
+        exit(2)
+    }
+    requestedPID = parsedPID
     arguments.removeSubrange(flag...(flag + 1))
+    guard !arguments.contains("--pid") else {
+        FileHandle.standardError.write(Data("--pid may only be specified once\n".utf8))
+        exit(2)
+    }
 }
 let outputDirectory = arguments.first ?? ".scratch"
 let titleFilter = arguments.count > 1 ? arguments[1] : nil

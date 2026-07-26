@@ -54,6 +54,14 @@ final class ProviderStatusNoteTests: XCTestCase {
         XCTAssertEqual(resolved.spoken, "not signed in")
     }
 
+    func testASignedOutModuleNoteUsesTheSignInSymbol() throws {
+        let providerNote = try XCTUnwrap(note(.authRequired, hasReading: false))
+        let moduleStyle = QuotaModuleNoteStyle.resolve(.signedOut)
+
+        XCTAssertEqual(moduleStyle.symbol, providerNote.symbol)
+        XCTAssertEqual(moduleStyle.severity, .notable)
+    }
+
     /// A stale or rate-limited provider is amber, because a reading presented as live when
     /// it is not is the one failure this product cannot have.
     func testANonCurrentReadingIsAWarningRatherThanQuiet() throws {

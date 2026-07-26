@@ -1,6 +1,22 @@
 import SwiftUI
 import VitalsCore
 
+enum SignInRequiredMark {
+    static let symbolName = "person.crop.circle.badge.questionmark"
+}
+
+struct QuotaModuleNoteStyle: Equatable {
+    let severity: Severity
+    let symbol: String?
+
+    static func resolve(_ status: ModuleStatus) -> QuotaModuleNoteStyle {
+        QuotaModuleNoteStyle(
+            severity: Severity.module(status),
+            symbol: status == .signedOut ? SignInRequiredMark.symbolName : nil
+        )
+    }
+}
+
 /// What the quota column has to say, resolved before any view is built.
 ///
 /// Separate from the view because the branches are the product: "nothing is configured"
@@ -97,6 +113,7 @@ struct QuotaColumn: View {
     @Environment(\.vitalsPalette) private var palette
 
     var body: some View {
+        let moduleNoteStyle = QuotaModuleNoteStyle.resolve(module.status)
         Panel(title: "Model quota") {
             switch QuotaColumnState.resolve(
                 module: module, providers: providers, hasEnabledProviders: hasEnabledProviders
@@ -121,9 +138,8 @@ struct QuotaColumn: View {
                 // per-provider signed-out line uses, because it is the same state.
                 QuietNote(
                     text: note,
-                    severity: Severity.module(module.status),
-                    symbolOverride: module.status == .signedOut
-                        ? "person.crop.circle.badge.questionmark" : nil
+                    severity: moduleNoteStyle.severity,
+                    symbolOverride: moduleNoteStyle.symbol
                 )
             case let .noWindowsReturned(note):
                 QuietNote(text: note, severity: .notable, symbolOverride: "info.circle")
@@ -142,7 +158,11 @@ struct QuotaColumn: View {
                     // A module-level failure gets one quiet line, not a banner, and only after
                     // the retained values have been rendered.
                     if let note {
-                        QuietNote(text: note, severity: Severity.module(module.status))
+                        QuietNote(
+                            text: note,
+                            severity: moduleNoteStyle.severity,
+                            symbolOverride: moduleNoteStyle.symbol
+                        )
                     }
                 }
             }
@@ -182,7 +202,7 @@ struct ProviderStatusNote: Equatable {
                 text: "Not signed in. Sign in with the \(label) CLI and the next refresh will "
                     + "pick it up.",
                 severity: severity,
-                symbol: "person.crop.circle.badge.questionmark",
+                symbol: SignInRequiredMark.symbolName,
                 spoken: "not signed in"
             )
         case .stale:

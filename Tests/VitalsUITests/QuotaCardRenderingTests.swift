@@ -389,6 +389,12 @@ struct QuotaColumnFixture {
             hasEnabledProviders: true
         ),
         QuotaColumnFixture(
+            name: "module signed out retaining a reading",
+            module: snapshot(.signedOut),
+            providers: [provider(.fresh)],
+            hasEnabledProviders: true
+        ),
+        QuotaColumnFixture(
             name: "tool missing",
             module: Module(status: .unavailable(.toolMissing)),
             providers: [],
