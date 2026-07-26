@@ -48,9 +48,11 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
 - **A reading that is not current is marked, never veiled.** One thin leading rule plus the
   `NotCurrentBadge` word and shape, resolved through `NotCurrentMark`; nothing is ever painted
   over the figures and nothing is dimmed. `QuotaCardRenderingTests` renders the real views and
-  measures them - texture density, peak ink, and whether marking reflowed any text - so a
-  treatment that obscures a quota figure fails the suite rather than the reader. Set
-  `CV_QUOTA_FIXTURE_DIR` to drop every state and width to PNGs for a visual pass.
+  measures them, so a treatment that obscures a quota figure fails the suite rather than the
+  reader. The contract is in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#failure-is-a-value-not-an-exception); the fixture
+  dump that shows every state and width is in
+  [docs/TESTING.md](docs/TESTING.md#reviewing-the-interface).
 - **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
   both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
   guards this - a background utility that jumps in front of the reader is a defect.

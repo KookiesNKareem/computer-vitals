@@ -24,7 +24,7 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | `VitalsThemeTests` | measured WCAG contrast for every ink tier and semantic hue, on every surface, in both contrast variants |
 | `SeverityTests` | every severity threshold boundary and the state-to-style mapping |
 | `ProviderStatusNoteTests` | the line a provider's own stale, rate-limited, failed, or signed-out status puts on its card, the closing sentence following whether a reading is behind it, which figures the card may draw and mark, and that both marked surfaces - the card and the system panel - speak the state rather than only showing it |
-| `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says when it has no cards, sort orders, manual-refresh discipline, preference persistence |
+| `VitalsViewModelTests` | first-run, provider scoping, degradation reaching the view model, what the quota column says with no cards and with a failure line over retained ones, sort orders, manual-refresh discipline, preference persistence |
 | `VitalsScenesTests` | the app declares only the dashboard window and Settings, no diagnostics scene, route, or Command-D, and no process panel on the dashboard - see [ARCHITECTURE.md](ARCHITECTURE.md#dormant-surfaces) |
 | `QuotaCardRenderingTests` | the quota column rendered offscreen in every state and at every width it is given, measured rather than eyeballed: no repeating texture over the figures, no veil or dim over the ink, and marking a card as not current draws a rule down its leading edge while reflowing none of the text already on it |
 | `DashboardLayoutTests` | the deterministic 60/40 split measured after insets and the gap, the two-column threshold, a stale wide measurement clamped rather than overflowing, and the type-scale and hit-target floors |
@@ -107,9 +107,10 @@ swift Scripts/capture-windows.swift .review
 ```
 
 The quota states that need a provider to misbehave are reachable without one. This writes the
-whole set - fresh, per-provider stale, rate-limited, failed and signed out, module stale,
-rate-limited and signed out, tool missing, no providers enabled, no reading yet, and no windows
-returned - at every width the column is given, as PNGs to look through side by side:
+whole set - fresh, per-provider stale, rate-limited, failed and signed out, module stale, module
+rate-limited, module signed out both with a reading behind it and with none, tool missing, no
+providers enabled, no reading yet, and no windows returned - at every width the column is given,
+as PNGs to look through side by side:
 
 ```bash
 CV_QUOTA_FIXTURE_DIR=.review/states swift test --filter QuotaCardRenderingTests
