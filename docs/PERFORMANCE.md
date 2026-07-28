@@ -12,7 +12,7 @@ Nothing here is an estimate.
 | macOS | 15.1 |
 | Toolchain | Xcode 16.0, Swift 6.0 |
 | Build | release (`swift build -c release`) |
-| Measured | 2026-07-25 |
+| Measured | 2026-07-25; sampling cost and idle CPU re-measured 2026-07-28 |
 | Machine state | ordinary working load - browser, editors, a virtual machine, ~615 processes |
 
 Everything except wall-clock launch time is measured with the app's own native samplers via
@@ -33,8 +33,8 @@ Re-measure everything with:
 | Idle footprint, window open | < 60 MB | **48 MB** | pass |
 | Idle CPU, window visible | < 1% of a core | **0.65%** of one core | pass |
 | Idle CPU, nobody looking | zero | **0.00%** of one core | pass |
-| Native sampling cost | cheap enough to be free | **0.115 ms** mean, no process enumeration | pass |
-| Sampling duty cycle | - | **0.0058%** of a 2 s interval | pass |
+| Native sampling cost | cheap enough to be free | **0.089 ms** mean, no process enumeration | pass |
+| Sampling duty cycle | - | **0.0045%** of a 2 s interval | pass |
 | Quota refresh | bounded, never blocking | **514-518 ms**, 4 s hard timeout | pass |
 | Bundle size | small | **3.0 MB**, Apple frameworks only | pass |
 | False strong-suspicion labels, healthy machine | zero | **zero** over a 7-minute live run | pass - dormant, see below |
@@ -126,11 +126,24 @@ cpu            0.00% of one core over 30.0 s
 ```
 
 Sampling stops when the window is closed, minimised, fully occluded, or the app is hidden. It
-resumes when the window is genuinely visible again, and the cross-tick deltas are dropped on
-resume, because a rate measured across a gap of unknown length is not a rate.
+resumes when the window is genuinely visible again.
+
+The per-process deltas are dropped on resume, because group identity cannot survive a gap. The
+machine-wide CPU and network baselines are kept and their gap is *measured* instead
+(`SystemSampler.spansAMeasurableGap`, bounded at 60s). A rate across a gap of unknown length is
+not a rate, but this gap is known: a CPU percentage is a ratio of tick deltas and a throughput
+divides bytes by the interval they were counted over, so both stay correct over any window, and
+past the bound the reading goes back to being an absence rather than a stale claim. Discarding
+the baseline instead is what left a reader who glanced at the window for less than one cadence
+interval looking at "measuring… needs two samples" indefinitely: the first pass after a resume is
+immediate and the second is a full interval later, so a short look only ever produced one sample.
 
 A window on another Space also correctly reads as unobserved and costs nothing - which looks like
-a stopped app when measuring from a full-screen terminal, and is the intended behaviour.
+a stopped app when measuring from a full-screen terminal, and is the intended behaviour. What it
+must never look like is a *current* dashboard: freshness is derived from the clock whenever it is
+asked for rather than stored by the last pass, so a paused window names its real age and is
+marked not current. Deriving it costs nothing extra - it reads the two modules, so the header
+re-renders when a sample lands and never merely because time passed.
 
 ## Native sampling cost
 
@@ -140,11 +153,11 @@ vitals-probe sample-cost --iterations 30
 
 ```
 processes      0
-min            0.085 ms
-median         0.101 ms
-max            0.205 ms
-mean           0.115 ms
-duty cycle     0.0058% of a 2 s sampling interval
+min            0.061 ms
+median         0.076 ms
+max            0.237 ms
+mean           0.089 ms
+duty cycle     0.0045% of a 2 s sampling interval
 ```
 
 This is the whole shipped pass: CPU and memory, load, swap, pressure, uptime, and network

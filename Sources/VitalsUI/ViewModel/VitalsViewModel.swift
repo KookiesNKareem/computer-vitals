@@ -33,9 +33,19 @@ public final class VitalsViewModel {
     public var vitals: Vitals {
         Vitals(quota: quotaModule, system: systemModule, suspicion: suspicionReport)
     }
-    public private(set) var freshness = Freshness(
-        systemAge: nil, quotaAge: nil, systemStale: false, quotaStale: false
-    )
+    /// How old the readings on screen are, as of right now.
+    ///
+    /// Derived rather than stored. A stored snapshot could only be refreshed by a sampling
+    /// pass, and every pass computes it immediately after taking a sample - so the value
+    /// left behind when sampling stops always reads "Updated 0s ago", and a dashboard that
+    /// has not sampled for half an hour presents itself as current. Deriving it means the
+    /// age is whatever the clock says whenever anything asks, including a window that is
+    /// drawn again after being occluded.
+    ///
+    /// Cost is unchanged: this reads the two modules, so Observation re-renders the header
+    /// exactly when a sample lands and never merely because time passed. A window nobody
+    /// is looking at still does nothing at all.
+    public var freshness: Freshness { vitals.freshness(at: clock.now) }
     /// Whether the manual refresh control is enabled, and the countdown when it is not.
     public private(set) var manualRefreshAvailable = true
     public private(set) var manualRefreshCountdown = 0
@@ -166,7 +176,6 @@ public final class VitalsViewModel {
     }
 
     private func refreshDerivedState() async {
-        freshness = await engine.freshness()
         let availability = await engine.manualRefreshAvailability()
         manualRefreshAvailable = availability.isAvailable
         manualRefreshCountdown = availability.secondsRemaining

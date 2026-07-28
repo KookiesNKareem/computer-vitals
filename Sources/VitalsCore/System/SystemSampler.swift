@@ -21,6 +21,9 @@ public actor SystemSampler {
 
     // Previous-sample state.
     private var previousTicks: CPUTicks?
+    /// Seconds since boot when `previousTicks` was read, so the gap it spans is measured
+    /// rather than assumed to be one cadence interval.
+    private var previousTicksUptime: Double?
     private var processBaseline: ProcessGrouper.Baseline?
     private var previousNetworkCounters: InterfaceCounters?
     private var previousNetworkInterface: String?
@@ -60,15 +63,37 @@ public actor SystemSampler {
         processBaseline = nil
     }
 
-    /// Drops all cross-tick state.
+    /// How long a baseline may be carried and still describe the machine as it is now.
     ///
-    /// Called after the timers have been suspended, because a delta measured across
-    /// a gap of unknown length is not a rate. The next tick re-establishes a baseline
-    /// instead of publishing a fabricated one.
-    public func invalidateDeltas() {
-        previousTicks = nil
+    /// A rate across a gap of *unknown* length is not a rate, which is why the gap is
+    /// measured rather than assumed. Length alone is not the problem: a CPU percentage is
+    /// a ratio of tick deltas, and a throughput divides bytes by the interval they were
+    /// counted over, so both stay arithmetically correct over any window. What a very long
+    /// window stops being is a description of *now*, so the carry is bounded and anything
+    /// past it goes back to being an absence rather than a stale claim.
+    static let maximumCarriedGap: Double = 60
+
+    /// Whether two readings are far enough apart to divide, and close enough together to
+    /// still be about the present.
+    static func spansAMeasurableGap(from previous: Double, to current: Double) -> Bool {
+        let gap = current - previous
+        return gap > 0 && gap <= maximumCarriedGap
+    }
+
+    /// Drops the cross-tick state a pause genuinely invalidates.
+    ///
+    /// Called when the window becomes visible again. Group identity and the per-process
+    /// deltas behind the suspicion window cannot survive a gap - the set of processes
+    /// changes underneath them - so the process baseline goes and the window is rebuilt.
+    ///
+    /// The machine-wide CPU and network baselines are deliberately *kept*. Their gap is
+    /// measured rather than unknown (`spansAMeasurableGap`), and discarding them is what
+    /// left a reader who glances at the window for less than one cadence interval looking
+    /// at "measuring…" forever: the first pass after a resume is immediate and the second
+    /// is a full interval later, so a short look only ever produced one sample, and one
+    /// sample can carry no rate at all.
+    public func invalidateProcessDeltas() {
         processBaseline = nil
-        previousNetworkCounters = nil
     }
 
     public struct Tick: Sendable {
@@ -79,19 +104,43 @@ public actor SystemSampler {
 
     /// One complete pass over the machine.
     public func sample(now: Date, batteryInterval: TimeInterval = 30, diskInterval: TimeInterval = 300) -> Tick {
-        // CPU: cumulative counters, so the percentage is a delta. Nil on the very
-        // first pass, which reads as 0 busy until the second tick lands 2s later.
+        // CPU: cumulative counters, so the percentage is a delta. Read first, so the
+        // counters sit as close as possible to the rest of the pass; turned into a
+        // percentage below, once the monotonic clock has said how wide the gap was.
         let ticks = cpuSampler.readTicks()
+
+        // Enumerating every process is the most expensive part of a pass. While the
+        // surfaces that read groups are dormant it is skipped outright, and uptime -
+        // which every delta in this pass is measured against - comes from the same
+        // monotonic clock directly instead.
+        let survey: ProcessSurvey
+        let uptime: Double
+        if samplesProcesses {
+            let reading = processSampler.read()
+            survey = grouper.survey(current: reading, baseline: processBaseline)
+            processBaseline = ProcessGrouper.Baseline(reading: reading, grouper: grouper)
+            uptime = reading.uptime
+        } else {
+            survey = .empty
+            uptime = processSampler.currentUptime()
+        }
+
+        // Absent on the very first pass, and absent again whenever the gap since the last
+        // one is too wide to describe the present. Never zero: 0% is a claim.
         var busy: Double?
         var user: Double?
         var system: Double?
-        if let ticks, let previousTicks,
+        if let ticks, let previousTicks, let previousTicksUptime,
+           Self.spansAMeasurableGap(from: previousTicksUptime, to: uptime),
            let percentages = CPUSampler.percentages(previous: previousTicks, current: ticks) {
             busy = percentages.busy
             user = percentages.user
             system = percentages.system
         }
-        if let ticks { previousTicks = ticks }
+        if let ticks {
+            previousTicks = ticks
+            previousTicksUptime = uptime
+        }
 
         let loadAverage = cpuSampler.readLoadAverage() ?? (0, 0, 0)
         let cpu = CPULoad(busyPercent: busy, userPercent: user, systemPercent: system, loadAverage: loadAverage)
@@ -106,22 +155,6 @@ public actor SystemSampler {
                 swap: memorySampler.readSwap(),
                 pressure: memorySampler.readPressure()
             )
-        }
-
-        // Enumerating every process is the most expensive part of a pass. While the
-        // surfaces that read groups are dormant it is skipped outright, and uptime -
-        // which network rates and the suspicion window are measured against - comes
-        // from the same monotonic clock directly instead.
-        let survey: ProcessSurvey
-        let uptime: Double
-        if samplesProcesses {
-            let reading = processSampler.read()
-            survey = grouper.survey(current: reading, baseline: processBaseline)
-            processBaseline = ProcessGrouper.Baseline(reading: reading, grouper: grouper)
-            uptime = reading.uptime
-        } else {
-            survey = .empty
-            uptime = processSampler.currentUptime()
         }
 
         // Battery is physically slow-moving: cheap to read, but nothing is gained
@@ -173,6 +206,13 @@ public actor SystemSampler {
         }
         guard let counters = networkSampler.readCounters(interface: primary.name, uptime: uptime) else {
             return nil
+        }
+        // The same bounded carry the CPU delta uses. A baseline from before a pause is
+        // still a baseline as long as the interval it spans is measured and narrow enough
+        // to be about now; past that it is dropped rather than divided.
+        if let previous = previousNetworkCounters,
+           !Self.spansAMeasurableGap(from: previous.uptime, to: counters.uptime) {
+            previousNetworkCounters = nil
         }
         let throughput = networkSampler.throughput(
             interface: primary.name,
