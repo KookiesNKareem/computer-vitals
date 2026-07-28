@@ -1,0 +1,30 @@
+name: CI
+
+# `swift build && swift test` is the project's gate, so that is exactly what runs
+# here. macOS 15 is the supported environment and the only image whose default
+# Xcode ships the Swift 6 toolchain this package declares.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
