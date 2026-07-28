@@ -45,9 +45,31 @@ public struct Freshness: Sendable, Equatable {
         self.quotaStale = quotaStale
     }
 
+    /// How old a system reading may be before it stops being current.
+    ///
+    /// The system cadence is two seconds, so a reading several cadences old means no pass
+    /// is running at all - the window is occluded, hidden, or closed and sampling has
+    /// stopped. Five of them is far enough out that an ordinary slow pass never trips it.
+    public static let systemNotCurrentAfter: TimeInterval = 10
+
+    /// True when the system reading has aged past the point where a pass should have
+    /// replaced it.
+    ///
+    /// Quota is deliberately excluded. Its cadence is five minutes by design, so its age
+    /// says nothing about whether the dashboard is being maintained; a quota reading that
+    /// is genuinely not current is already carried by `quotaStale`.
+    public var systemNotCurrent: Bool {
+        guard let systemAge else { return false }
+        return systemAge > Self.systemNotCurrentAfter
+    }
+
     /// True when anything on screen is not current, which turns the readout amber
     /// and makes it name the age.
-    public var isDegraded: Bool { systemStale || quotaStale }
+    ///
+    /// Age counts, not just a failed read. A dashboard whose sampling has stopped keeps
+    /// showing perfectly good figures that are simply no longer being maintained, and
+    /// presenting those as live is the same lie as presenting a retained value as fresh.
+    public var isDegraded: Bool { systemStale || quotaStale || systemNotCurrent }
 
     /// "Updated 2s ago · quota 1m ago"
     public var summary: String {

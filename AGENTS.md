@@ -53,6 +53,18 @@ launching the app - it links the same `VitalsCore`, so what it prints is what th
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#failure-is-a-value-not-an-exception); the fixture
   dump that shows every state and width is in
   [docs/TESTING.md](docs/TESTING.md#reviewing-the-interface).
+- **Age is part of that contract, and `Freshness` must stay derived.** Sampling stops while the
+  window is unobserved, so a dashboard keeps showing good figures nobody is maintaining. A
+  *stored* freshness could only be refreshed by a sampling pass, and every pass computes it right
+  after sampling - so the value left behind always read "Updated 0s ago" no matter how long ago
+  sampling stopped. It is computed from the clock on demand instead; do not turn it back into a
+  stored snapshot. `PausedFreshnessTests` and `FreshnessReadoutRenderingTests` guard it.
+- **On resume the CPU and network baselines are kept, not dropped.** Only the per-process deltas
+  go, because group identity cannot survive a gap. A rate across a gap of *unknown* length is not
+  a rate, so the gap is measured instead and bounded at `SystemSampler.maximumCarriedGap`.
+  Dropping the baselines is what made a window glanced at for under one cadence interval show
+  "measuring… needs two samples" forever: the first pass after a resume is immediate and the
+  second is a full interval later. `PausedSamplingRatesTests` guards both ends.
 - **The app never takes focus on its own.** Only launch and reopen may bring a window forward,
   both through `VitalsAppDelegate`; sampling and refresh touch no AppKit. `WindowActivationTests`
   guards this - a background utility that jumps in front of the reader is a defect.

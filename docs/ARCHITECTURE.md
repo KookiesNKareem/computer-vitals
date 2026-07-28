@@ -64,6 +64,19 @@ Nothing is ever painted over the figures and nothing is dimmed: a retained readi
 number the reader has, and an unreadable one is worse than a marked one.
 `QuotaCardRenderingTests` renders the real views and measures that.
 
+Age is part of the same contract, and it applies to readings that never failed at all.
+Sampling stops while the window is unobserved, so a dashboard can go on showing perfectly good
+figures that are simply no longer being maintained, and presenting those as live is the same lie.
+`Freshness` is therefore derived from the clock whenever it is asked for rather than stored by
+the last pass - a stored snapshot could only be refreshed by a pass, and every pass computes it
+immediately after sampling, so the value left behind always read "Updated 0s ago" however long
+ago sampling had stopped.
+Past `Freshness.systemNotCurrentAfter` the header names the real age and turns amber through the
+existing treatment; quota is excluded from that rule because its cadence is five minutes by
+design, so its age is not evidence that anything has stopped.
+`FreshnessReadoutRenderingTests` renders the readout and measures that the marking adds ink
+rather than taking it away.
+
 ## Native sampling
 
 No system metric spawns a subprocess.

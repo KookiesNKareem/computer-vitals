@@ -79,15 +79,17 @@ public actor VitalsEngine {
 
     /// Called when the window becomes visible or hidden.
     ///
-    /// Resuming deliberately drops the cross-tick deltas: a rate measured across a gap
-    /// of unknown length is not a rate. The next tick re-establishes a baseline instead
-    /// of publishing a fabricated one, and the suspicion window stays incomplete until a
-    /// full one has been rebuilt.
+    /// Resuming drops the per-process deltas, because group identity cannot survive a gap,
+    /// and the suspicion window stays incomplete until a full one has been rebuilt. The
+    /// machine-wide CPU and network baselines are kept: a rate across a gap of *unknown*
+    /// length is not a rate, but the gap here is measured, and throwing the baseline away
+    /// meant a reader who glanced at the window for less than one cadence interval was
+    /// shown "measuring…" indefinitely. See `SystemSampler.spansAMeasurableGap`.
     public func setObserving(_ observing: Bool) async {
         guard observing != isObserving else { return }
         isObserving = observing
         if observing {
-            await systemSampler.invalidateDeltas()
+            await systemSampler.invalidateProcessDeltas()
         }
     }
 
@@ -165,9 +167,5 @@ public actor VitalsEngine {
         await systemSampler.invalidateSlowValues()
         await sampleSystem()
         return await refreshQuota(trigger: .manual)
-    }
-
-    public func freshness() -> Freshness {
-        vitals.freshness(at: clock.now)
     }
 }
