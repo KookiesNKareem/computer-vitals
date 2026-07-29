@@ -60,8 +60,11 @@ public enum QuotaParseError: Error, Equatable {
 
 /// Turns quota tool output into the display model.
 public struct QuotaParser: Sendable {
-    /// The only schema version this build understands.
-    public static let supportedSchemaVersion = 2
+    /// The oldest schema version this build accepts.
+    public static let minimumSupportedSchemaVersion = 2
+    /// The newest schema version this build deliberately accepts. Versions above this
+    /// are rejected as unsupported rather than decoded with unknown semantics.
+    public static let maximumSupportedSchemaVersion = 3
 
     public init() {}
 
@@ -76,7 +79,8 @@ public struct QuotaParser: Sendable {
             throw QuotaParseError.malformed(String(describing: error))
         }
 
-        guard payload.schemaVersion == Self.supportedSchemaVersion else {
+        let supported = Self.minimumSupportedSchemaVersion...Self.maximumSupportedSchemaVersion
+        guard supported.contains(payload.schemaVersion) else {
             throw QuotaParseError.unsupportedSchema(observed: payload.schemaVersion)
         }
 

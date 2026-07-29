@@ -12,7 +12,7 @@ The suite is fast and fully deterministic, with two deliberate exceptions noted 
 | Suite | Covers |
 |---|---|
 | `SamplerCalculationTests` | CPU delta arithmetic, memory page arithmetic, the page-size and mach-timebase traps, network rate deltas, disk thresholds, byte formatting |
-| `QuotaParserTests` | both real `resetsAt` formats, absent reset times, credits present and absent, unsupported schema, malformed output, unrequested-provider filtering, unknown window kinds |
+| `QuotaParserTests` | schema 2 and 3 acceptance, schema 4 rejection, additive schema 3 fields being ignored, both real `resetsAt` formats, absent reset times, credits present and absent, malformed output, unrequested-provider filtering, unknown window kinds |
 | `ResetWordingTests` | every band of the countdown wording, including "resetting now" and no-reset-time |
 | `QuotaDegradationTests` | every degradation branch, last-good retention, manual floor, background cadence, exponential backoff and its recovery, a backoff holding back the query without disabling the control, refresh coalescing, provider scoping, and Finder-style child PATH composition for npm and user-local tools without unrelated inherited variables |
 | `ProcessGroupingTests` | rollup arithmetic, PID-reuse identity, the machine's per-process CPU ceiling, growth deltas, membership growth, both sort orders, permission honesty |

@@ -36,7 +36,7 @@ final class QuotaDegradationTests: XCTestCase {
             (
                 "future schema",
                 StubQuotaRunner.success(QuotaFixtures.futureSchema),
-                .stale(.unsupportedSchema(observed: 3))
+                .stale(.unsupportedSchema(observed: 4))
             ),
         ]
 
@@ -80,9 +80,9 @@ final class QuotaDegradationTests: XCTestCase {
         let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.futureSchema))
         let module = await service(runner, clock: clock).refresh(providers: providers, trigger: .manual)
 
-        XCTAssertEqual(module.status, .stale(.unsupportedSchema(observed: 3)))
+        XCTAssertEqual(module.status, .stale(.unsupportedSchema(observed: 4)))
         let detail = try XCTUnwrap(module.detail)
-        XCTAssertTrue(detail.contains("3"), "the observed version must be named, not guessed at: \(detail)")
+        XCTAssertTrue(detail.contains("4"), "the observed version must be named, not guessed at: \(detail)")
     }
 
     func testRateLimitedFailureKeepsTheValueAndSchedulesARetry() async throws {

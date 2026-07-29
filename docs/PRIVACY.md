@@ -90,7 +90,7 @@ app, so there is nowhere for a hostile process name to become anything other tha
 
 No secrets, no credentials, no captured process data, and no real quota output.
 
-The quota test fixtures mirror the tool's schema exactly - field names, nesting, both
-`resetsAt` formats, optional `credits` - with entirely synthetic values.
-The schema is what the parser needs pinned; the readings are private, so they are not
+The quota test fixtures use representative tool payload shapes - real field names, nesting,
+both `resetsAt` formats, and optional `credits` - with entirely synthetic values.
+Those shapes are what the parser tests need pinned; the readings are private, so they are not
 committed.

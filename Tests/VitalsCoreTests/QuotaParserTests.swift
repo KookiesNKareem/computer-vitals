@@ -95,12 +95,56 @@ final class QuotaParserTests: XCTestCase {
         XCTAssertEqual(claude.message, "quota endpoint rate limited")
     }
 
+    func testSchemaV3DecodesTheSameCoreFieldsAsV2() throws {
+        let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.healthyV3), requested: v1)
+
+        XCTAssertEqual(snapshot.schemaVersion, 3)
+        XCTAssertEqual(snapshot.providers.count, 2)
+
+        let claude = try XCTUnwrap(snapshot.provider(.claude))
+        XCTAssertEqual(claude.label, "Claude")
+        XCTAssertEqual(claude.source, "oauth")
+        XCTAssertEqual(claude.status, .fresh)
+        XCTAssertEqual(claude.windows.map(\.id), ["five_hour", "seven_day"])
+        XCTAssertEqual(claude.windows.map(\.percentRemaining), [60, 30])
+
+        let codex = try XCTUnwrap(snapshot.provider(.codex))
+        XCTAssertEqual(codex.source, "oauth")
+        XCTAssertEqual(codex.status, .fresh)
+        XCTAssertEqual(codex.windows.first?.percentRemaining, 66)
+        let credits = try XCTUnwrap(codex.credits)
+        XCTAssertEqual(credits.remaining, 0)
+        XCTAssertFalse(credits.isUnlimited)
+    }
+
+    func testSchemaV3AdditiveFieldsAreIgnoredWithoutChangingSemantics() throws {
+        // The fixture carries v3's pace, quotaSemantics, and top-level help fields.
+        // None may alter a value Computer Vitals already computes or be silently
+        // promoted to the display.
+        let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.healthyV3), requested: v1)
+        let codex = try XCTUnwrap(snapshot.provider(.codex))
+
+        // The headline window is the weekly one, same as in v2.
+        XCTAssertEqual(codex.headlineWindow?.id, "weekly")
+        XCTAssertEqual(codex.headlineWindow?.percentRemaining, 66)
+
+        // No extra windows appeared from the new quotaSemantics or help fields.
+        XCTAssertEqual(codex.windows.count, 1)
+    }
+
+    func testSchemaV2RemainsSupported() throws {
+        // Ensure that accepting v3 did not break v2 acceptance.
+        let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.healthy), requested: v1)
+        XCTAssertEqual(snapshot.schemaVersion, 2)
+        XCTAssertEqual(snapshot.providers.count, 2)
+    }
+
     func testUnsupportedSchemaIsNamedRatherThanGuessedAt() {
         do {
             _ = try parser.parse(QuotaFixtures.data(QuotaFixtures.futureSchema), requested: v1)
             XCTFail("a schema version this build does not understand must not parse")
         } catch let error as QuotaParseError {
-            XCTAssertEqual(error, .unsupportedSchema(observed: 3))
+            XCTAssertEqual(error, .unsupportedSchema(observed: 4))
         } catch {
             XCTFail("unexpected error: \(error)")
         }
