@@ -171,7 +171,7 @@ public actor QuotaService {
                 case let .unsupportedSchema(observed):
                     module.fail(
                         .stale(.unsupportedSchema(observed: observed)),
-                        detail: "The quota tool reports schema version \(observed); this build understands version \(QuotaParser.supportedSchemaVersion)."
+                        detail: "The quota tool reports schema version \(observed); this build understands versions \(QuotaParser.minimumSupportedSchemaVersion)–\(QuotaParser.maximumSupportedSchemaVersion)."
                     )
                 case let .malformed(description):
                     module.fail(.stale(.malformedOutput), detail: description)

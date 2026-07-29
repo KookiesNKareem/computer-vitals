@@ -160,10 +160,102 @@ enum QuotaFixtures {
         }
         """
 
+    /// Schema v3 two-provider shape, as emitted by quota-axi 0.1.16.
+    ///
+    /// Mirrors the v2 healthy fixture with the same core fields plus the v3 additive
+    /// fields that Computer Vitals does not consume: `pace` on each window,
+    /// `quotaSemantics` on each provider, and the new `state.reason` / `help` keys.
+    /// Synthetic values only; no real quota figures, account data, or credentials.
+    static let healthyV3 = """
+        {
+          "generatedAt": "2027-01-15T10:00:00.000Z",
+          "schemaVersion": 3,
+          "help": ["run quota-axi --help for usage"],
+          "providers": [
+            {
+              "provider": "claude",
+              "label": "Claude",
+              "source": "oauth",
+              "plan": "testplan",
+              "windows": [
+                {
+                  "id": "five_hour",
+                  "label": "session",
+                  "kind": "session",
+                  "percentUsed": 40,
+                  "resetsAt": "2027-01-15T12:07:00.123456+00:00",
+                  "percentRemaining": 60,
+                  "pace": { "status": "on_pace", "timeRemainingPercent": 80.0, "elapsedPercent": 20.0 }
+                },
+                {
+                  "id": "seven_day",
+                  "label": "week",
+                  "kind": "weekly",
+                  "percentUsed": 70,
+                  "resetsAt": "2027-01-17T02:00:00.654321+00:00",
+                  "percentRemaining": 30,
+                  "pace": { "status": "behind", "timeRemainingPercent": 65.0, "elapsedPercent": 35.0 }
+                }
+              ],
+              "state": {
+                "status": "fresh",
+                "stale": false,
+                "refreshedAt": "2027-01-15T10:00:00.000Z",
+                "sourcesTried": ["oauth-file", "oauth"]
+              },
+              "quotaSemantics": {
+                "status": "known",
+                "description": "Synthetic semantics for test purposes.",
+                "effectiveAvailability": [
+                  { "scope": "all_models", "status": "known", "effectivePercentRemaining": 30, "boundedBy": ["seven_day"] }
+                ]
+              }
+            },
+            {
+              "provider": "codex",
+              "label": "Codex",
+              "source": "oauth",
+              "plan": "prolite",
+              "windows": [
+                {
+                  "id": "weekly",
+                  "label": "week",
+                  "kind": "weekly",
+                  "percentUsed": 34,
+                  "resetsAt": "2027-01-21T13:00:00.000Z",
+                  "windowSeconds": 604800,
+                  "percentRemaining": 66,
+                  "pace": {
+                    "status": "ahead",
+                    "timeRemainingPercent": 96.0,
+                    "elapsedPercent": 4.0,
+                    "burnMultiple": 8.5,
+                    "projectedExhaustedAt": "2027-01-16T08:00:00.000Z",
+                    "projectionConfidence": "early",
+                    "projectionBasis": "cycle_average"
+                  }
+                }
+              ],
+              "credits": {
+                "remaining": 0,
+                "unlimited": false,
+                "unit": "credits"
+              },
+              "state": {
+                "status": "fresh",
+                "stale": false,
+                "refreshedAt": "2027-01-15T10:00:00.000Z",
+                "sourcesTried": ["oauth"]
+              }
+            }
+          ]
+        }
+        """
+
     /// A future schema version. The quota column names the observed number; system
     /// health must keep working.
     static let futureSchema = """
-        { "schemaVersion": 3, "providers": [] }
+        { "schemaVersion": 4, "providers": [] }
         """
 
     /// A window carrying only `percentUsed`, to prove the cross-check field can stand
