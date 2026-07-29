@@ -46,9 +46,15 @@ public struct QuotaProcessRunner: QuotaRunning {
     static let maximumOutputBytes = 1 << 20
 
     /// Locations searched once at launch. `PATH` is consulted only here, never per call.
-    static let searchPaths = [
-        "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
-    ]
+    static let searchPaths: [String] = {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            home.appendingPathComponent(".local/bin").path,
+        ]
+    }()
 
     public init(timeout: TimeInterval = 4, executableURL: URL? = nil) {
         let resolvedURL = executableURL ?? Self.locateQuotaTool()
