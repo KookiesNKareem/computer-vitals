@@ -118,9 +118,9 @@ final class QuotaParserTests: XCTestCase {
     }
 
     func testSchemaV3AdditiveFieldsAreIgnoredWithoutChangingSemantics() throws {
-        // v3 adds pace on windows, quotaSemantics and attempts on providers, and a
-        // top-level help array. None of these must alter any value Computer Vitals
-        // already computes, and no new field must be silently promoted to the display.
+        // The fixture carries v3's pace, quotaSemantics, and top-level help fields.
+        // None may alter a value Computer Vitals already computes or be silently
+        // promoted to the display.
         let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.healthyV3), requested: v1)
         let codex = try XCTUnwrap(snapshot.provider(.codex))
 

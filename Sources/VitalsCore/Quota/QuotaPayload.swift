@@ -7,7 +7,8 @@ import Foundation
 /// tool's own label, so a new window type needs no code change and cannot blank the
 /// column. Schema v3 adds `pace` on windows, `quotaSemantics` and `attempts` on
 /// providers, and `reason`/`remedyCommand`/`untrustedWindowIds` on state; all are
-/// additive and safely ignored by the existing Decodable structs below.
+/// additive and safely ignored by the existing Decodable structs below, as is its
+/// top-level `help` field.
 struct QuotaPayload: Decodable {
     let schemaVersion: Int
     let generatedAt: String?

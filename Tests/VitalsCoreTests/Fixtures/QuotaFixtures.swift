@@ -162,9 +162,9 @@ enum QuotaFixtures {
 
     /// Schema v3 two-provider shape, as emitted by quota-axi 0.1.16.
     ///
-    /// Mirrors the v2 healthy fixture with the same core fields plus the v3 additive
-    /// fields that Computer Vitals does not consume: `pace` on each window,
-    /// `quotaSemantics` on each provider, and the new `state.reason` / `help` keys.
+    /// Mirrors the v2 healthy fixture with the same core fields plus representative
+    /// v3 fields that Computer Vitals does not consume: `pace`, `quotaSemantics`,
+    /// and top-level `help`.
     /// Synthetic values only; no real quota figures, account data, or credentials.
     static let healthyV3 = """
         {
