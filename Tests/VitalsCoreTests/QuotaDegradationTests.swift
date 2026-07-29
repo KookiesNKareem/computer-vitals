@@ -505,4 +505,130 @@ final class QuotaDegradationTests: XCTestCase {
         )
         XCTAssertNil(environment["SECRET_THAT_MUST_NOT_BE_COPIED"])
     }
+
+    /// Under a Finder launch, a tool that must resolve a helper located exclusively in the
+    /// user-local `.local/bin` directory can do so because that directory is on the child PATH.
+    ///
+    /// This test fails before the fix (`.local/bin` absent from `searchPaths`) and passes after
+    /// it. The simulated helper is placed only in the local-bin stand-in, never in any system
+    /// directory, so resolution only succeeds when the directory is on the child PATH.
+    func testFinderStyleLaunchCanReachHelperInUserLocalBin() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("computer-vitals-localbin-\(UUID().uuidString)")
+        let toolDirectory = root.appendingPathComponent("user-npm-bin")
+        let localBinDirectory = root.appendingPathComponent("user-local-bin")
+        try FileManager.default.createDirectory(at: toolDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: localBinDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // A helper that only lives in the simulated user-local bin, nowhere else.
+        let helper = localBinDirectory.appendingPathComponent("quota-local-helper")
+        try FileManager.default.createSymbolicLink(
+            at: helper, withDestinationURL: URL(fileURLWithPath: "/bin/sh")
+        )
+
+        let tool = toolDirectory.appendingPathComponent("quota-axi")
+        let payload = #"{"schemaVersion":2,"providers":[]}"#
+        try Data(
+            """
+            #!/usr/bin/env quota-local-helper
+            printf '%s' '\(payload)'
+            """.utf8
+        ).write(to: tool)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: tool.path
+        )
+
+        let runner = QuotaProcessRunner(
+            executableURL: tool,
+            inheritedEnvironment: [
+                "HOME": "/Users/example",
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            ],
+            runtimeSearchPaths: [localBinDirectory.path]
+        )
+        let outcome = await runner.run(providers: [.claude])
+
+        guard case let .success(data) = outcome else {
+            return XCTFail(
+                "tool using a helper only in user-local bin must resolve under Finder-style launch: \(outcome)"
+            )
+        }
+        XCTAssertEqual(data, Data(payload.utf8))
+    }
+
+    /// `searchPaths` includes both user binary directories, and `childEnvironment` places them
+    /// in the composed PATH in the documented position: after the tool directory, before any
+    /// purely inherited PATH entries that are not themselves in the bounded runtime locations.
+    func testChildPathIncludesUserBinDirectoriesInDiscoveryOrder() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let npmGlobalBinPath = home.appendingPathComponent(".npm-global/bin").path
+        let localBinPath = home.appendingPathComponent(".local/bin").path
+
+        let npmGlobalSearchIndex = QuotaProcessRunner.searchPaths.firstIndex(of: npmGlobalBinPath)
+        let localBinSearchIndex = QuotaProcessRunner.searchPaths.firstIndex(of: localBinPath)
+        XCTAssertNotNil(npmGlobalSearchIndex, "searchPaths must include the user npm bin directory")
+        XCTAssertNotNil(localBinSearchIndex, "searchPaths must include the user-local bin directory")
+        if let ngsi = npmGlobalSearchIndex, let lbsi = localBinSearchIndex {
+            XCTAssertLessThan(
+                ngsi,
+                lbsi,
+                "user npm bin must precede user-local bin in discovery order"
+            )
+        }
+
+        let fakeToolURL = URL(fileURLWithPath: "/Users/example/tool-bin/quota-axi")
+        let purelyInheritedPath = "/Users/example/.cargo/bin"
+        let environment = QuotaProcessRunner.childEnvironment(
+            inherited: ["HOME": home.path, "PATH": "\(purelyInheritedPath):/usr/bin:/bin"],
+            executableURL: fakeToolURL
+        )
+        let paths = environment["PATH"]?.split(separator: ":").map(String.init) ?? []
+        XCTAssertTrue(
+            paths.contains(npmGlobalBinPath),
+            "composed child PATH must include user npm bin; got: \(paths)"
+        )
+        XCTAssertTrue(
+            paths.contains(localBinPath),
+            "composed child PATH must include user-local bin; got: \(paths)"
+        )
+
+        let toolDirIndex = paths.firstIndex(of: fakeToolURL.deletingLastPathComponent().path)
+        let npmGlobalBinIndex = paths.firstIndex(of: npmGlobalBinPath)
+        let localBinIndex = paths.firstIndex(of: localBinPath)
+        let inheritedIndex = paths.firstIndex(of: purelyInheritedPath)
+        if let tdi = toolDirIndex,
+           let ngbi = npmGlobalBinIndex,
+           let lbi = localBinIndex,
+           let ipi = inheritedIndex
+        {
+            XCTAssertLessThan(tdi, ngbi, "tool dir must precede user npm bin")
+            XCTAssertLessThan(ngbi, lbi, "user npm bin must precede user-local bin")
+            XCTAssertLessThan(lbi, ipi, "user-local bin must precede purely inherited PATH entries")
+        }
+    }
+
+    /// The narrow child environment passes only four sanctioned inherited keys plus its
+    /// constructed PATH. Secrets, dyld injection paths, and cloud credentials are dropped.
+    func testChildEnvironmentDoesNotLeakUnrelatedInheritedVariables() {
+        let environment = QuotaProcessRunner.childEnvironment(
+            inherited: [
+                "HOME": "/Users/example",
+                "LANG": "en_US.UTF-8",
+                "PATH": "/usr/bin:/bin",
+                "SECRET_THAT_MUST_NOT_BE_COPIED": "private",
+                "DYLD_INSERT_LIBRARIES": "/path/to/injected.dylib",
+                "AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI",
+                "TERM": "xterm-256color",
+            ],
+            executableURL: URL(fileURLWithPath: "/usr/local/bin/quota-axi")
+        )
+        XCTAssertNotNil(environment["HOME"])
+        XCTAssertNotNil(environment["LANG"])
+        XCTAssertNotNil(environment["PATH"])
+        XCTAssertNil(environment["SECRET_THAT_MUST_NOT_BE_COPIED"])
+        XCTAssertNil(environment["DYLD_INSERT_LIBRARIES"])
+        XCTAssertNil(environment["AWS_SECRET_ACCESS_KEY"])
+        XCTAssertNil(environment["TERM"])
+    }
 }
