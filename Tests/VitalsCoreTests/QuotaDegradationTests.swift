@@ -557,7 +557,7 @@ final class QuotaDegradationTests: XCTestCase {
         XCTAssertEqual(data, Data(payload.utf8))
     }
 
-    /// `searchPaths` includes the user-local binary directory, and `childEnvironment` places it
+    /// `searchPaths` includes both user binary directories, and `childEnvironment` places them
     /// in the composed PATH in the documented position: after the tool directory, before any
     /// purely inherited PATH entries that are not themselves in the bounded runtime locations.
     func testChildPathIncludesUserBinDirectoriesInDiscoveryOrder() {
@@ -608,8 +608,8 @@ final class QuotaDegradationTests: XCTestCase {
         }
     }
 
-    /// The narrow child environment passes only the four sanctioned keys. Unrelated inherited
-    /// variables - secrets, dyld injection paths, cloud credentials - are silently dropped.
+    /// The narrow child environment passes only four sanctioned inherited keys plus its
+    /// constructed PATH. Secrets, dyld injection paths, and cloud credentials are dropped.
     func testChildEnvironmentDoesNotLeakUnrelatedInheritedVariables() {
         let environment = QuotaProcessRunner.childEnvironment(
             inherited: [
