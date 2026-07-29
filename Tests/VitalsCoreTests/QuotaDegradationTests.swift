@@ -560,18 +560,24 @@ final class QuotaDegradationTests: XCTestCase {
     /// `searchPaths` includes the user-local binary directory, and `childEnvironment` places it
     /// in the composed PATH in the documented position: after the tool directory, before any
     /// purely inherited PATH entries that are not themselves in the bounded runtime locations.
-    func testChildPathIncludesUserLocalBinDirectory() {
+    func testChildPathIncludesUserBinDirectoriesInDiscoveryOrder() {
         let home = FileManager.default.homeDirectoryForCurrentUser
+        let npmGlobalBinPath = home.appendingPathComponent(".npm-global/bin").path
         let localBinPath = home.appendingPathComponent(".local/bin").path
 
-        XCTAssertTrue(
-            QuotaProcessRunner.searchPaths.contains(localBinPath),
-            "searchPaths must include the user-local bin directory"
-        )
+        let npmGlobalSearchIndex = QuotaProcessRunner.searchPaths.firstIndex(of: npmGlobalBinPath)
+        let localBinSearchIndex = QuotaProcessRunner.searchPaths.firstIndex(of: localBinPath)
+        XCTAssertNotNil(npmGlobalSearchIndex, "searchPaths must include the user npm bin directory")
+        XCTAssertNotNil(localBinSearchIndex, "searchPaths must include the user-local bin directory")
+        if let ngsi = npmGlobalSearchIndex, let lbsi = localBinSearchIndex {
+            XCTAssertLessThan(
+                ngsi,
+                lbsi,
+                "user npm bin must precede user-local bin in discovery order"
+            )
+        }
 
-        // Use a fake tool URL outside any searchPaths directory, and a purely inherited entry
-        // that searchPaths will not deduplicate away, so that the ordering assertion is clean.
-        let fakeToolURL = URL(fileURLWithPath: "/Users/example/.npm-global/bin/quota-axi")
+        let fakeToolURL = URL(fileURLWithPath: "/Users/example/tool-bin/quota-axi")
         let purelyInheritedPath = "/Users/example/.cargo/bin"
         let environment = QuotaProcessRunner.childEnvironment(
             inherited: ["HOME": home.path, "PATH": "\(purelyInheritedPath):/usr/bin:/bin"],
@@ -579,17 +585,25 @@ final class QuotaDegradationTests: XCTestCase {
         )
         let paths = environment["PATH"]?.split(separator: ":").map(String.init) ?? []
         XCTAssertTrue(
+            paths.contains(npmGlobalBinPath),
+            "composed child PATH must include user npm bin; got: \(paths)"
+        )
+        XCTAssertTrue(
             paths.contains(localBinPath),
             "composed child PATH must include user-local bin; got: \(paths)"
         )
 
-        // Tool directory comes first; user-local bin (in bounded runtime locations) precedes
-        // entries that appear only in the inherited PATH.
         let toolDirIndex = paths.firstIndex(of: fakeToolURL.deletingLastPathComponent().path)
+        let npmGlobalBinIndex = paths.firstIndex(of: npmGlobalBinPath)
         let localBinIndex = paths.firstIndex(of: localBinPath)
         let inheritedIndex = paths.firstIndex(of: purelyInheritedPath)
-        if let tdi = toolDirIndex, let lbi = localBinIndex, let ipi = inheritedIndex {
-            XCTAssertLessThan(tdi, lbi, "tool dir must precede user-local bin")
+        if let tdi = toolDirIndex,
+           let ngbi = npmGlobalBinIndex,
+           let lbi = localBinIndex,
+           let ipi = inheritedIndex
+        {
+            XCTAssertLessThan(tdi, ngbi, "tool dir must precede user npm bin")
+            XCTAssertLessThan(ngbi, lbi, "user npm bin must precede user-local bin")
             XCTAssertLessThan(lbi, ipi, "user-local bin must precede purely inherited PATH entries")
         }
     }

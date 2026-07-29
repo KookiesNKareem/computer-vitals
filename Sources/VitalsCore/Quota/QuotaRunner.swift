@@ -52,6 +52,7 @@ public struct QuotaProcessRunner: QuotaRunning {
             "/opt/homebrew/bin",
             "/usr/local/bin",
             "/usr/bin",
+            home.appendingPathComponent(".npm-global/bin").path,
             home.appendingPathComponent(".local/bin").path,
         ]
     }()
