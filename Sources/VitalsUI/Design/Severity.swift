@@ -140,7 +140,9 @@ extension Severity {
     public static func providerStatus(_ status: QuotaProviderStatus) -> Severity {
         switch status {
         case .fresh: .calm
-        case .stale, .rateLimited, .failed: .warning
+        // Unattested sits with the other unvouched readings rather than with signed out:
+        // figures are on screen, and the reader has to know not to decide on them.
+        case .stale, .rateLimited, .failed, .unattested: .warning
         case .authRequired: .notable
         }
     }

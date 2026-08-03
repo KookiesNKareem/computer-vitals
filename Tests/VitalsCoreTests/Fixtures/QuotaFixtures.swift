@@ -113,6 +113,137 @@ enum QuotaFixtures {
         }
         """
 
+    /// Output from a tool newer than this build. Carries a familiar provider plus fields
+    /// that do not exist yet, which is what every past schema bump has actually looked like.
+    static let newerSchema = """
+        {
+          "schemaVersion": 4,
+          "generatedAt": "2026-08-03T17:11:55.563Z",
+          "somethingAddedLater": { "unknown": true },
+          "providers": [
+            {
+              "provider": "claude",
+              "label": "Claude",
+              "plan": "max",
+              "windows": [
+                {
+                  "id": "seven_day",
+                  "label": "week",
+                  "kind": "weekly",
+                  "percentRemaining": 87,
+                  "percentUsed": 13,
+                  "resetsAt": "2026-08-07T18:59:59.532005+00:00",
+                  "somethingElseAddedLater": 1
+                }
+              ],
+              "state": { "status": "fresh", "stale": false }
+            }
+          ]
+        }
+        """
+
+    /// Everything a card has to survive at once: a window the tool distrusts, a window whose
+    /// own two figures contradict each other, a window with no percentage at all, and a
+    /// good one to prove the rest still render.
+    static let mixedTrustWindows = """
+        {
+          "schemaVersion": 3,
+          "providers": [
+            {
+              "provider": "claude",
+              "label": "Claude",
+              "windows": [
+                { "id": "good", "label": "week", "kind": "weekly",
+                  "percentRemaining": 87, "percentUsed": 13 },
+                { "id": "distrusted", "label": "session", "kind": "session",
+                  "percentRemaining": 40, "percentUsed": 60 },
+                { "id": "contradictory", "label": "month", "kind": "other",
+                  "percentRemaining": 90, "percentUsed": 60 },
+                { "id": "unreadable", "label": "no figures", "kind": "other" }
+              ],
+              "state": {
+                "status": "fresh", "stale": false,
+                "untrustedWindowIds": ["distrusted"]
+              }
+            }
+          ]
+        }
+        """
+
+    /// A provider that reported real windows without any state block. Anticipated by the
+    /// tool's own payload shape, which documents a top-level `message` standing in for
+    /// `state.message` on some responses.
+    static let windowsWithoutState = """
+        {
+          "schemaVersion": 3,
+          "providers": [
+            {
+              "provider": "claude",
+              "label": "Claude",
+              "windows": [
+                { "id": "seven_day", "label": "week", "kind": "weekly",
+                  "percentRemaining": 87, "percentUsed": 13 }
+              ]
+            }
+          ]
+        }
+        """
+
+    /// The same silence, but with nothing behind it.
+    static let nothingWithoutState = """
+        {
+          "schemaVersion": 3,
+          "providers": [
+            { "provider": "claude", "label": "Claude", "windows": [] }
+          ]
+        }
+        """
+
+    /// A credits object that names a unit but no balance. The tool declining to say is not
+    /// the same as it saying zero.
+    static let creditsWithoutBalance = """
+        {
+          "schemaVersion": 3,
+          "providers": [
+            {
+              "provider": "codex",
+              "label": "Codex",
+              "windows": [],
+              "credits": { "unit": "credits" },
+              "state": { "status": "fresh", "stale": false }
+            }
+          ]
+        }
+        """
+
+    /// The shape `quota-axi` actually returns on macOS when the credential is present in
+    /// the Keychain but access has not been granted. Captured verbatim from a real run.
+    ///
+    /// The trap this pins: `status` is the same `auth_required` a missing credential
+    /// produces, so without `reason` the two are indistinguishable and the card sends a
+    /// signed-in reader off to sign in again.
+    static let keychainAccessRequired = """
+        {
+          "schemaVersion": 3,
+          "providers": [
+            {
+              "provider": "claude",
+              "label": "Claude",
+              "source": "unavailable",
+              "windows": [],
+              "state": {
+                "status": "auth_required",
+                "stale": false,
+                "error": "keychain_prompt_required",
+                "sourcesTried": ["oauth-file", "keychain"],
+                "reason": "keychain_access_required",
+                "remedyCommand": "quota-axi --allow-keychain-prompt"
+              }
+            }
+          ]
+        }
+        """
+
     /// A provider whose local auth source is gone. Not an error state, and never a
     /// gauge reading zero.
     static let signedOut = """
@@ -256,6 +387,13 @@ enum QuotaFixtures {
     /// health must keep working.
     static let futureSchema = """
         { "schemaVersion": 4, "providers": [] }
+        """
+
+    /// A shape older than this build's decoder. Unlike a newer version - which is read
+    /// best-effort because unknown fields are ignored - an older one is a different layout
+    /// that cannot be reasoned about, so it stays a refusal.
+    static let olderSchema = """
+        { "schemaVersion": 1, "providers": [] }
         """
 
     /// A window carrying only `percentUsed`, to prove the cross-check field can stand

@@ -182,18 +182,31 @@ public actor QuotaService {
 
         case let .failed(exitCode, stderr, stdout):
             // The tool degrades gracefully itself, so a failure exit can still carry a
-            // usable body. Try it before giving up.
+            // usable body. Take the reading - throwing it away would lose real figures -
+            // but do not call it fresh. The run failed, so nothing here establishes that
+            // the body is a live answer rather than a cached one the tool fell back to,
+            // and "never present a value we cannot vouch for as current" outranks the
+            // convenience of an unmarked card. `fail` keeps both the value and its
+            // timestamp, so the figures stay on screen with the marking that says so.
             if !stdout.isEmpty, let snapshot = try? parser.parse(stdout, requested: Set(providers)),
                !snapshot.providers.isEmpty {
                 module.succeed(snapshot, at: now)
+                module.fail(.stale(.toolFailed), detail: "exit \(exitCode): \(stderr)")
                 updateBackoff(for: snapshot, now: now)
                 return module
             }
-            let combined = stderr.lowercased()
-            if combined.contains("rate limit") {
+            switch QuotaFailureKind(stderr: stderr) {
+            case .rateLimited:
                 applyBackoff(now: now)
                 module.fail(.rateLimited(retryAt: retryNotBefore), detail: stderr)
-            } else {
+            case .signedOut:
+                // Not a stale reading and not a fault: nothing is being retained, nothing
+                // will change until the user signs in, and the only useful thing to show is
+                // the line that says so. Left as a plain tool failure this became "the last
+                // refresh did not complete", whose real reason lives in `detail` - which the
+                // dashboard deliberately never shows.
+                module.fail(.signedOut, detail: stderr)
+            case .unclassified:
                 module.fail(.stale(.toolFailed), detail: "exit \(exitCode): \(stderr)")
             }
 

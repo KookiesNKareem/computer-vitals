@@ -143,7 +143,7 @@ public struct QuotaProcessRunner: QuotaRunning {
             do {
                 try process.run()
             } catch {
-                gate.finish(.notInstalled)
+                gate.finish(Self.launchFailure(error, executableURL: executableURL))
                 return
             }
 
@@ -180,6 +180,28 @@ public struct QuotaProcessRunner: QuotaRunning {
                 gate.finish(.timedOut)
             }
         }
+    }
+
+    /// How a launch that never started is reported.
+    ///
+    /// The path was resolved and checked executable at construction, so "not installed" is
+    /// only true when the file has gone since. Reporting every launch failure that way sends
+    /// the reader off to reinstall a tool that is sitting right where it was: a permissions
+    /// change or an interpreter that cannot be resolved is a failure, and is reported as one.
+    ///
+    /// The file is asked rather than the error, because Foundation reports a file that has
+    /// gone and a file that is present but cannot be executed with the same `NSFileNoSuchFile`
+    /// error - so the error alone cannot tell the two apart. The exit code is a placeholder:
+    /// nothing exited, and it reaches diagnostics only.
+    static func launchFailure(_ error: Error, executableURL: URL) -> QuotaRunOutcome {
+        guard FileManager.default.fileExists(atPath: executableURL.path) else {
+            return .notInstalled
+        }
+        return .failed(
+            exitCode: -1,
+            stderr: (error as NSError).localizedDescription,
+            stdout: Data()
+        )
     }
 
     /// The narrow child environment plus a PATH that can execute the pinned tool's runtime.

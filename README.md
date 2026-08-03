@@ -48,6 +48,24 @@ locations - an npm prefix under your home directory, Homebrew, `/usr/local/bin` 
 `PATH`, so it works the same launched from Finder as from a shell. Without the tool, the column
 shows a one-line hint and every system reading keeps working.
 
+Three things about installing it are worth knowing, because each fails quietly:
+
+```bash
+npm install -g quota-axi     # run this under Node 22.19 or newer
+quota-axi --allow-keychain-prompt   # once, on macOS; approve with "Always Allow"
+```
+
+- **Install it under a current Node.** `quota-axi` declares `engines: >=22.19`, and npm's own
+  launcher resolves `node` from `PATH`. Under an older Node, npm silently resolves *backwards* to
+  an old release of the tool rather than reporting a problem.
+- **Check where it landed.** If npm's prefix is a version manager's directory (nvm, asdf), the
+  binary is somewhere this app does not search. `/opt/homebrew/bin`, `/usr/local/bin`,
+  `~/.npm-global/bin`, and `~/.local/bin` are all searched; a version manager's prefix is not.
+- **Grant Keychain access once, on macOS.** Claude Code stores its credential in the Keychain, and
+  the tool will not read it without a one-time grant. This app never triggers that prompt itself -
+  by design, so no password dialog can appear behind a background refresh - so the grant has to be
+  given once in a terminal. Until it is, the Claude card reports that it needs it.
+
 ## Documentation
 
 | Document | Contents |

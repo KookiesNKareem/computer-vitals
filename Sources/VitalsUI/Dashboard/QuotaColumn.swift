@@ -5,6 +5,15 @@ enum SignInRequiredMark {
     static let symbolName = "person.crop.circle.badge.questionmark"
 }
 
+/// The word a window carries when its own figure is not something to decide on.
+///
+/// Separate from `NotCurrentMark`, which says a reading is old. This one says the reading
+/// may be wrong, which is a different warning and must not borrow the other's wording.
+enum UntrustedWindowMark {
+    static let label = "unverified"
+    static let spoken = "unverified"
+}
+
 struct QuotaModuleNoteStyle: Equatable {
     let severity: Severity
     let symbol: String?
@@ -45,17 +54,47 @@ enum QuotaColumnState: Equatable {
     ) -> QuotaColumnState {
         if case .unavailable(.toolMissing) = module.status { return .toolMissing }
         guard hasEnabledProviders else { return .noProvidersEnabled }
-        guard providers.isEmpty else { return .cards(note: failureNote(module)) }
+        guard providers.isEmpty else { return .cards(note: combinedNote(module)) }
         if let note = failureNote(module) { return .noReadingYet(note) }
         // The attempt landed and answered with nothing about the providers being watched -
-        // a renamed or dropped provider in the tool's output looks exactly like this.
+        // a renamed or dropped provider in the tool's output looks exactly like this, and so
+        // does a tool that omits a provider it could not authenticate. Those cannot be told
+        // apart from here, so the sign-in route is offered as a condition the reader can
+        // check rather than asserted as the cause.
         if module.status.isFresh {
+            // A newer schema is the likeliest explanation for a clean run that named
+            // nothing, so it leads when it applies.
+            let cause = newerSchemaNote(module)
+                ?? "If you are not signed in to a provider's CLI, sign in and the next "
+                    + "refresh will pick it up."
             return .noWindowsReturned(
                 "The last refresh completed but returned no quota windows for the providers you "
-                    + "enabled."
+                    + "enabled. " + cause
             )
         }
         return .noReadingYet("Reading quota windows…")
+    }
+
+    /// The failure line and the newer-schema line are independent - a newer tool can be
+    /// read successfully, and a familiar one can fail - so both can apply at once.
+    private static func combinedNote(_ module: Module<QuotaSnapshot>) -> String? {
+        let parts = [newerSchemaNote(module), failureNote(module)].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// Said when the tool's output is newer than this build was written against.
+    ///
+    /// The figures are shown rather than withheld: the decoder ignores fields it does not
+    /// know, so a newer payload usually reads fine, and refusing it would blank the column
+    /// until someone shipped a new build. What the reader is owed is that the app cannot
+    /// vouch for having understood all of it.
+    private static func newerSchemaNote(_ module: Module<QuotaSnapshot>) -> String? {
+        guard let observed = module.value?.schemaVersion,
+              observed > QuotaParser.maximumSupportedSchemaVersion
+        else { return nil }
+        return "The quota tool reports output version \(observed); this build was written for "
+            + "version \(QuotaParser.maximumSupportedSchemaVersion). Anything it added is not "
+            + "shown."
     }
 
     /// Wording for a module-level failure.
@@ -72,8 +111,12 @@ enum QuotaColumnState: Equatable {
         case .fresh, .loading, .unavailable:
             return nil
         case .signedOut:
+            // Being signed out is not a failed reading, so the "no quota windows have been
+            // read yet" half of the fallback would be noise next to the line that already
+            // says why. A retained reading behind it still has to be named.
             return "No provider is signed in. Sign in with the provider's CLI and the next "
                 + "refresh will pick it up."
+                + (module.value == nil ? "" : " Showing the previous reading.")
         case let .stale(reason):
             switch reason {
             case .timedOut:
@@ -188,7 +231,8 @@ struct ProviderStatusNote: Equatable {
     static func resolve(
         status: QuotaProviderStatus,
         label: String,
-        hasReading: Bool
+        hasReading: Bool,
+        remedy: QuotaRemedy? = nil
     ) -> ProviderStatusNote? {
         // The closing sentence follows what is actually on screen: "showing the previous
         // reading" is a lie when there is nothing behind the line.
@@ -198,6 +242,20 @@ struct ProviderStatusNote: Equatable {
         case .fresh:
             return nil
         case .authRequired:
+            // A withheld Keychain grant reaches us as the same `auth_required` a missing
+            // credential does, and the two need opposite actions. Signing in again does
+            // nothing for a credential that is already there and merely unreadable, so
+            // when the tool names that reason the card names the grant instead.
+            if case let .keychainAccessRequired(command) = remedy {
+                return ProviderStatusNote(
+                    text: "\(label) is signed in, but macOS is withholding Keychain access. "
+                        + "Run `\(command)` once and approve it; the next refresh will pick "
+                        + "it up.",
+                    severity: severity,
+                    symbol: SignInRequiredMark.symbolName,
+                    spoken: "needs Keychain access"
+                )
+            }
             return ProviderStatusNote(
                 text: "Not signed in. Sign in with the \(label) CLI and the next refresh will "
                     + "pick it up.",
@@ -225,6 +283,16 @@ struct ProviderStatusNote: Equatable {
                 severity: severity,
                 symbol: nil,
                 spoken: "could not be read"
+            )
+        case .unattested:
+            // Deliberately not "could not be read": it was read, and saying otherwise
+            // would discredit figures that are probably fine. What is missing is the
+            // tool's word on them, and that is all the line claims.
+            return ProviderStatusNote(
+                text: "\(label) returned these figures without saying how current they are.",
+                severity: severity,
+                symbol: nil,
+                spoken: "not vouched for"
             )
         }
     }
@@ -300,7 +368,10 @@ struct ProviderCard: View {
 
     private var statusNote: ProviderStatusNote? {
         ProviderStatusNote.resolve(
-            status: provider.status, label: provider.label, hasReading: hasReading
+            status: provider.status,
+            label: provider.label,
+            hasReading: hasReading,
+            remedy: provider.remedy
         )
     }
 
@@ -373,7 +444,20 @@ struct ProviderCard: View {
             if let credits = provider.credits {
                 CreditsRow(credits: credits, provider: provider.label)
             }
+            // A window the tool sent and this card cannot draw is otherwise indistinguishable
+            // from a window that does not exist, which quietly understates what is capped.
+            if let omitted = omittedWindowsNote {
+                QuietNote(text: omitted, severity: .notable, symbolOverride: "info.circle")
+            }
         }
+    }
+
+    private var omittedWindowsNote: String? {
+        let count = provider.unreadableWindowCount
+        guard count > 0 else { return nil }
+        return count == 1
+            ? "One more window was reported without a usable percentage and is not shown."
+            : "\(count) more windows were reported without a usable percentage and are not shown."
     }
 
     /// Internal rather than private so a test can read the sentence VoiceOver is given.
@@ -415,6 +499,12 @@ struct QuotaWindowRow: View {
                 }
                 Spacer(minLength: VitalsTheme.Spacing.tight)
                 HStack(alignment: .firstTextBaseline, spacing: ControlMetrics.iconLabelGap) {
+                    // The figure is still drawn - it is the only one the reader has - but a
+                    // number the tool will not stand behind must not sit here looking exactly
+                    // like one it will.
+                    if !window.isTrusted {
+                        SeverityBadge(severity: .warning, text: UntrustedWindowMark.label)
+                    }
                     if let word = severity.word, severity >= .warning {
                         SeverityBadge(severity: severity, text: word)
                     }
@@ -439,6 +529,8 @@ struct QuotaWindowRow: View {
 
     private var accessibilityLabel: String {
         var parts = ["\(provider) \(window.label)", "\(window.percentRemaining) percent remaining"]
+        // Spoken as well as drawn: a badge is not a warning to anyone who cannot see it.
+        if !window.isTrusted { parts.append(UntrustedWindowMark.spoken) }
         if let spoken = ResetWording.accessibilityText(resetsAt: window.resetsAt, now: now) {
             parts.append(spoken)
         } else {

@@ -247,6 +247,10 @@ final class VitalsViewModelTests: XCTestCase {
         }
         XCTAssertTrue(note.contains("no quota windows"), note)
         XCTAssertFalse(note.contains("Reading quota windows"), "the attempt is over: \(note)")
+        // A tool that omits a provider it could not authenticate looks exactly like a
+        // renamed one from here, so the sign-in route is offered as a condition to check
+        // rather than asserted as the cause.
+        XCTAssertTrue(note.contains("signed in"), note)
         // Nothing may send the reader to a window that carries no quota content.
         XCTAssertFalse(note.contains("Diagnostics"), "there is no quota surface there: \(note)")
     }

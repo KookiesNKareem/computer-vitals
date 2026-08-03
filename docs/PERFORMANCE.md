@@ -35,7 +35,7 @@ Re-measure everything with:
 | Idle CPU, nobody looking | zero | **0.00%** of one core | pass |
 | Native sampling cost | cheap enough to be free | **0.089 ms** mean, no process enumeration | pass |
 | Sampling duty cycle | - | **0.0045%** of a 2 s interval | pass |
-| Quota refresh | bounded, never blocking | **514-518 ms**, 4 s hard timeout | pass |
+| Quota refresh | bounded, never blocking | **0.9-1.5 s** live, 4 s hard timeout | pass |
 | Bundle size | small | **3.0 MB**, Apple frameworks only | pass |
 | False strong-suspicion labels, healthy machine | zero | **zero** over a 7-minute live run | pass - dormant, see below |
 
@@ -178,14 +178,22 @@ vitals-probe quota-cost --iterations 2
 ```
 
 ```
-run 1          514 ms (success)
-run 2          518 ms (success)
-mean           516 ms
+run 1         1530 ms (success, both providers live)
+run 2          920 ms (success, both providers live)
+mean          1225 ms
 ```
 
 Deliberately few iterations: the provider rate-limits, and hammering it destroys the live reading
 the product exists to show. The call is bounded by a 4-second timeout, runs off the main thread,
 and never blocks the window - killing the tool mid-refresh leaves every system reading live.
+
+**Re-measured against a fully authenticated tool**, which is the case the earlier 516 ms figure
+did not cover: it was taken when the Claude provider was returning an auth failure without
+reaching the network. A live run reads the macOS Keychain through a `security` subprocess and
+makes network calls for both providers, so the honest margin against the 4-second timeout is
+roughly 3x, not the 8x the old number implied. That is still bounded and still non-blocking, but
+a cold Node start on a slow network is nearer the ceiling than the previous figure suggested -
+and a timeout costs a full background interval, because the attempt counts as made.
 
 The background cadence is five minutes and manual refreshes are floored at 30 seconds, which is
 what keeps the app well clear of the rate limit.

@@ -33,10 +33,12 @@ final class QuotaDegradationTests: XCTestCase {
             ("timeout", .timedOut, .stale(.timedOut)),
             ("crash", StubQuotaRunner.crash(), .stale(.toolFailed)),
             ("malformed", StubQuotaRunner.success(QuotaFixtures.malformed), .stale(.malformedOutput)),
+            // A *newer* schema is deliberately not in this list: it is read best-effort and
+            // stays fresh. An older one is still undecodable, so it still degrades.
             (
-                "future schema",
-                StubQuotaRunner.success(QuotaFixtures.futureSchema),
-                .stale(.unsupportedSchema(observed: 4))
+                "older schema",
+                StubQuotaRunner.success(QuotaFixtures.olderSchema),
+                .stale(.unsupportedSchema(observed: 1))
             ),
         ]
 
@@ -77,12 +79,24 @@ final class QuotaDegradationTests: XCTestCase {
 
     func testUnsupportedSchemaNamesTheObservedVersion() async throws {
         let clock = SyntheticClock()
-        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.futureSchema))
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.olderSchema))
         let module = await service(runner, clock: clock).refresh(providers: providers, trigger: .manual)
 
-        XCTAssertEqual(module.status, .stale(.unsupportedSchema(observed: 4)))
+        XCTAssertEqual(module.status, .stale(.unsupportedSchema(observed: 1)))
         let detail = try XCTUnwrap(module.detail)
-        XCTAssertTrue(detail.contains("4"), "the observed version must be named, not guessed at: \(detail)")
+        XCTAssertTrue(detail.contains("1"), "the observed version must be named, not guessed at: \(detail)")
+    }
+
+    /// The other half: a version above the ceiling is a reading, not a failure. Refusing it
+    /// meant an upstream release could blank the column until this app shipped a new build.
+    func testANewerSchemaStaysFreshRatherThanDegrading() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(StubQuotaRunner.success(QuotaFixtures.newerSchema))
+        let module = await service(runner, clock: clock).refresh(providers: providers, trigger: .manual)
+
+        XCTAssertEqual(module.status, .fresh)
+        XCTAssertEqual(module.value?.schemaVersion, 4)
+        XCTAssertNotNil(module.freshValue)
     }
 
     func testRateLimitedFailureKeepsTheValueAndSchedulesARetry() async throws {
@@ -248,16 +262,148 @@ final class QuotaDegradationTests: XCTestCase {
     }
 
     /// A failing exit code can still carry a usable body, because the tool degrades
-    /// gracefully itself. Throwing that away would lose a real reading.
-    func testFailureExitWithUsableBodyIsStillUsed() async {
+    /// gracefully itself. Throwing that away would lose a real reading - but the run still
+    /// failed, so nothing establishes the body is a live answer rather than a cached one
+    /// the tool fell back to. The figures are kept and marked, which is the only reading of
+    /// "never present a value we cannot vouch for as current" that keeps both promises.
+    func testFailureExitWithUsableBodyIsKeptButNotCalledFresh() async {
         let clock = SyntheticClock()
         let runner = StubQuotaRunner(
             .failed(exitCode: 1, stderr: "one provider unavailable", stdout: Data(QuotaFixtures.healthy.utf8))
         )
         let module = await service(runner, clock: clock).refresh(providers: providers, trigger: .manual)
 
-        XCTAssertEqual(module.status, .fresh)
-        XCTAssertEqual(module.value?.providers.count, 2)
+        XCTAssertEqual(module.value?.providers.count, 2, "the reading is not thrown away")
+        XCTAssertEqual(module.status, .stale(.toolFailed), "but the failed run is not laundered")
+        XCTAssertNil(module.freshValue)
+        XCTAssertTrue(module.isShowingStaleValue, "so the card knows to mark it")
+    }
+
+    // MARK: - Classifying what a failing run said about itself
+
+    /// A tool that exits because it has no credential must reach the one state written for
+    /// it. Left as a generic tool failure the reader is told "the last refresh did not
+    /// complete" and the actual reason lives only in `detail`, which the dashboard never
+    /// shows and no reachable window carries - so nothing on screen would ever mention
+    /// signing in.
+    func testASignedOutToolIsReportedAsSignedOutRatherThanAsAFailure() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(
+            .failed(exitCode: 1, stderr: "error: not logged in. Run `claude login` first.", stdout: Data())
+        )
+        let quota = service(runner, clock: clock)
+        let module = await quota.refresh(providers: providers, trigger: .manual)
+
+        XCTAssertEqual(module.status, .signedOut)
+        let retryAt = await quota.nextRetryAt
+        XCTAssertNil(retryAt, "being signed out is not rate limiting and earns no backoff")
+    }
+
+    /// Signing out does not delete the last reading, and the reading does not become current
+    /// again because the reason changed.
+    func testASignedOutFailureKeepsTheLastReadingAndMarksIt() async throws {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(outcomes: [
+            StubQuotaRunner.success(QuotaFixtures.healthy),
+            .failed(exitCode: 1, stderr: "Unauthorized", stdout: Data()),
+        ])
+        let quota = service(runner, clock: clock)
+        _ = await quota.refresh(providers: providers, trigger: .manual)
+        let sampledAt = clock.now
+        clock.advance(by: QuotaService.backgroundInterval)
+        let module = await quota.refresh(providers: providers, trigger: .background)
+
+        XCTAssertEqual(module.status, .signedOut)
+        XCTAssertEqual(module.value?.providers.count, 2, "the reading survives")
+        XCTAssertEqual(module.sampledAt, sampledAt, "and keeps the time it was actually read")
+        XCTAssertNil(module.freshValue)
+        XCTAssertTrue(module.isShowingStaleValue)
+    }
+
+    /// The classifier was one phrase - `contains("rate limit")` - so every other way a
+    /// provider says the same thing fell through to a plain failure, no backoff was applied,
+    /// and the service went straight back to querying a provider that had asked it to stop.
+    func testEveryShapeOfRateLimitingBacksOff() async {
+        for stderr in ["rate limit exceeded", "Rate-limited, retry later", "HTTP 429", "Too Many Requests"] {
+            let clock = SyntheticClock()
+            let runner = StubQuotaRunner(.failed(exitCode: 1, stderr: stderr, stdout: Data()))
+            let quota = service(runner, clock: clock)
+            let module = await quota.refresh(providers: providers, trigger: .manual)
+
+            guard case .rateLimited = module.status else {
+                return XCTFail("\(stderr) is a rate limit, got \(module.status)")
+            }
+            let retryAt = await quota.nextRetryAt
+            XCTAssertNotNil(retryAt, "\(stderr) must schedule a retry rather than re-query")
+        }
+    }
+
+    /// Both classifications are opt-in. A failure that says nothing recognisable keeps the
+    /// designed generic line rather than being guessed at, because the guesses here are
+    /// statements about the user's own credentials.
+    func testAnUnrecognisedFailureIsNotGuessedAt() async {
+        for stderr in [
+            "ENOTFOUND api.example.com",
+            "wrote 4012 bytes before the connection dropped",
+            "design integrity check failed",
+        ] {
+            let clock = SyntheticClock()
+            let runner = StubQuotaRunner(.failed(exitCode: 2, stderr: stderr, stdout: Data()))
+            let module = await service(runner, clock: clock).refresh(providers: providers, trigger: .manual)
+
+            XCTAssertEqual(
+                module.status, .stale(.toolFailed), "\(stderr) must not be classified"
+            )
+        }
+    }
+
+    /// A throttled response that also names credentials is still a throttled response, and
+    /// backing off is the part that matters.
+    func testRateLimitingOutranksAnAuthPhraseInTheSameMessage() async {
+        let clock = SyntheticClock()
+        let runner = StubQuotaRunner(
+            .failed(exitCode: 1, stderr: "429 too many requests; re-authenticate with login if it persists", stdout: Data())
+        )
+        let module = await service(runner, clock: clock).refresh(providers: providers, trigger: .manual)
+
+        guard case .rateLimited = module.status else {
+            return XCTFail("expected the rate limit to win, got \(module.status)")
+        }
+    }
+
+    // MARK: - A launch that never started
+
+    /// The path is resolved and checked executable at construction, so a launch failure is
+    /// only "not installed" when the file has gone since. Reporting a permissions failure
+    /// that way sends the reader off to reinstall a tool that is sitting right there.
+    func testAToolThatCannotBeLaunchedIsNotReportedAsMissing() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("computer-vitals-launch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let unreadable = root.appendingPathComponent("quota-axi")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: unreadable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path)
+
+        let runner = QuotaProcessRunner(executableURL: unreadable)
+        let outcome = await runner.run(providers: [.claude])
+
+        guard case .failed = outcome else {
+            return XCTFail("a tool that is present but cannot be launched is a failure: \(outcome)")
+        }
+    }
+
+    /// The other half of the same rule: a file that really has gone is still missing.
+    func testAVanishedToolIsStillReportedAsMissing() async {
+        let absent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("computer-vitals-absent-\(UUID().uuidString)")
+        let runner = QuotaProcessRunner(executableURL: absent)
+        let outcome = await runner.run(providers: [.claude])
+
+        guard case .notInstalled = outcome else {
+            return XCTFail("a tool that is not there is missing: \(outcome)")
+        }
     }
 
     // MARK: - Scheduling discipline

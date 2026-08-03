@@ -68,6 +68,24 @@ public struct QuotaParser: Sendable {
 
     public init() {}
 
+    /// How far the tool's two figures for one window may disagree before the window stops
+    /// being something to decide on.
+    ///
+    /// Not zero: both figures are integers the tool rounded independently, so a one-point
+    /// gap is arithmetic rather than disagreement. Beyond that the two are describing
+    /// different things, and there is no way to tell from here which one is wrong.
+    static let percentageAgreementTolerance = 1
+
+    /// Whether a window's `percentRemaining` and `percentUsed` describe the same window.
+    ///
+    /// This is the cross-check `QuotaWindow.percentUsed` has always been documented as
+    /// existing for. Carrying the field without ever comparing it made the safeguard real
+    /// in the comments and absent in the code, which is worse than not claiming it.
+    static func figuresAgree(remaining: Int?, used: Int?) -> Bool {
+        guard let remaining, let used else { return true }
+        return abs(100 - (remaining + used)) <= percentageAgreementTolerance
+    }
+
     /// - Parameter requested: the providers that were actually asked for. Anything
     ///   outside this set is dropped, so a tool that ever returned more than it was
     ///   asked for could not put an unrequested provider on screen.
@@ -79,8 +97,14 @@ public struct QuotaParser: Sendable {
             throw QuotaParseError.malformed(String(describing: error))
         }
 
-        let supported = Self.minimumSupportedSchemaVersion...Self.maximumSupportedSchemaVersion
-        guard supported.contains(payload.schemaVersion) else {
+        // A version below the minimum is a shape this build genuinely cannot decode, so it
+        // is still refused. A version *above* the ceiling is decoded best-effort instead.
+        // Every field below is optional and unknown ones are ignored by construction, so a
+        // newer tool's output is far more likely to be readable than not - and refusing it
+        // outright turned one `npm publish` upstream into a dead column that only a new
+        // signed build of this app could revive. The observed version rides along on the
+        // snapshot so the window can say what it is showing rather than imply it is normal.
+        guard payload.schemaVersion >= Self.minimumSupportedSchemaVersion else {
             throw QuotaParseError.unsupportedSchema(observed: payload.schemaVersion)
         }
 
@@ -91,9 +115,12 @@ public struct QuotaParser: Sendable {
                   requested.contains(provider)
             else { return nil }
 
-            let windows = (entry.windows ?? []).compactMap { window -> QuotaWindow? in
+            let reported = entry.windows ?? []
+            let untrusted = Set(entry.state?.untrustedWindowIds ?? [])
+            let windows = reported.compactMap { window -> QuotaWindow? in
                 // A window with no usable percentage is not renderable, and inventing
-                // one would be worse than omitting the row.
+                // one would be worse than omitting the row. How many were dropped is
+                // counted below rather than left to look like windows that never existed.
                 guard let remaining = window.percentRemaining ?? window.percentUsed.map({ 100 - $0 })
                 else { return nil }
                 return QuotaWindow(
@@ -102,18 +129,46 @@ public struct QuotaParser: Sendable {
                     kind: QuotaWindowKind(toolValue: window.kind),
                     percentRemaining: min(100, max(0, remaining)),
                     percentUsed: window.percentUsed,
-                    resetsAt: QuotaTimestamp.parse(window.resetsAt)
+                    resetsAt: QuotaTimestamp.parse(window.resetsAt),
+                    isTrusted: !untrusted.contains(window.id)
+                        && Self.figuresAgree(
+                            remaining: window.percentRemaining, used: window.percentUsed
+                        )
                 )
             }
 
             var credits: QuotaCredits?
+            // Absence is not zero. A credits object with no balance in it is the tool
+            // declining to say, and rendering that as "0 credits" tells the reader their
+            // balance is exhausted - the same class of lie as a zero gauge for a provider
+            // that never answered. An unlimited balance needs no figure, so it still counts.
             if let payloadCredits = entry.credits {
-                credits = QuotaCredits(
-                    remaining: payloadCredits.remaining ?? 0,
-                    isUnlimited: payloadCredits.unlimited ?? false,
-                    unit: payloadCredits.unit ?? "credits"
-                )
+                let isUnlimited = payloadCredits.unlimited ?? false
+                if let remaining = payloadCredits.remaining {
+                    credits = QuotaCredits(
+                        remaining: remaining,
+                        isUnlimited: isUnlimited,
+                        unit: payloadCredits.unit ?? "credits"
+                    )
+                } else if isUnlimited {
+                    credits = QuotaCredits(
+                        remaining: 0,
+                        isUnlimited: true,
+                        unit: payloadCredits.unit ?? "credits"
+                    )
+                }
             }
+
+            // A status the tool did not send is not the same as one it sent and we did not
+            // recognise. The latter is the tool saying something unfamiliar, which is a
+            // failure with a designed presentation. The former is the tool saying nothing -
+            // and if figures came anyway, calling that a failure denies a reading that
+            // plainly happened, while calling it fresh vouches for one nothing vouched for.
+            let vouched = entry.state?.status
+            let hasFigures = !windows.isEmpty || credits != nil
+            let status: QuotaProviderStatus = vouched == nil
+                ? (hasFigures ? .unattested : .failed)
+                : QuotaProviderStatus(toolValue: vouched, stale: entry.state?.stale ?? false)
 
             return ProviderQuota(
                 provider: provider,
@@ -122,12 +177,14 @@ public struct QuotaParser: Sendable {
                 plan: entry.plan,
                 windows: windows,
                 credits: credits,
-                status: QuotaProviderStatus(
-                    toolValue: entry.state?.status,
-                    stale: entry.state?.stale ?? false
-                ),
+                status: status,
                 refreshedAt: QuotaTimestamp.parse(entry.state?.refreshedAt),
-                message: entry.state?.message ?? entry.message
+                message: entry.state?.message ?? entry.message,
+                remedy: QuotaRemedy(
+                    reason: entry.state?.reason,
+                    command: entry.state?.remedyCommand
+                ),
+                unreadableWindowCount: reported.count - windows.count
             )
         }
 

@@ -87,6 +87,148 @@ final class QuotaParserTests: XCTestCase {
         )
     }
 
+    /// The upstream tool has already moved 2 → 3 within its short life and publishes often.
+    /// Refusing a newer version outright meant one `npm publish` could blank the column
+    /// until someone shipped a new signed build of this app, which is a worse failure than
+    /// showing what could be read and saying so.
+    func testANewerSchemaIsReadBestEffortRatherThanRefused() throws {
+        let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.newerSchema), requested: v1)
+        let claude = try XCTUnwrap(snapshot.provider(.claude))
+
+        XCTAssertEqual(snapshot.schemaVersion, 4, "the observed version is carried, not clamped")
+        XCTAssertEqual(claude.status, .fresh)
+        XCTAssertEqual(claude.windows.first?.percentRemaining, 87)
+        XCTAssertEqual(claude.plan, "max")
+    }
+
+    /// The tool naming a window it does not stand behind is a correctness signal, not
+    /// decoration. Drawing that figure identically to a good one is the same
+    /// misrepresentation the not-current marking exists to prevent.
+    func testAWindowTheToolDistrustsIsCarriedAsUntrusted() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.mixedTrustWindows), requested: v1
+        )
+        let windows = try XCTUnwrap(snapshot.provider(.claude)).windows
+
+        XCTAssertEqual(try XCTUnwrap(windows.first { $0.id == "good" }).isTrusted, true)
+        XCTAssertEqual(try XCTUnwrap(windows.first { $0.id == "distrusted" }).isTrusted, false)
+    }
+
+    /// `percentUsed` has always been documented as a cross-check. This is the check: when a
+    /// window's two figures cannot both be true, neither is something to decide on.
+    func testAWindowWhoseOwnFiguresContradictEachOtherIsUntrusted() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.mixedTrustWindows), requested: v1
+        )
+        let windows = try XCTUnwrap(snapshot.provider(.claude)).windows
+        let contradictory = try XCTUnwrap(windows.first { $0.id == "contradictory" })
+
+        XCTAssertFalse(contradictory.isTrusted, "90% remaining and 60% used cannot both hold")
+        XCTAssertEqual(
+            contradictory.percentRemaining, 90,
+            "the displayed figure still comes from percentRemaining; the check marks, it does not swap"
+        )
+    }
+
+    /// Rounding is not disagreement. Both figures are integers the tool rounded separately,
+    /// so a one-point gap must not put a warning on a healthy window.
+    func testIndependentRoundingDoesNotCountAsDisagreement() {
+        XCTAssertTrue(QuotaParser.figuresAgree(remaining: 87, used: 13))
+        XCTAssertTrue(QuotaParser.figuresAgree(remaining: 87, used: 14), "one point is rounding")
+        XCTAssertFalse(QuotaParser.figuresAgree(remaining: 90, used: 60))
+        XCTAssertTrue(QuotaParser.figuresAgree(remaining: 87, used: nil), "nothing to check against")
+    }
+
+    /// A window the card cannot draw is otherwise indistinguishable from one that was never
+    /// reported, which understates what is actually capped.
+    func testWindowsWithNoUsablePercentageAreCountedRatherThanVanishing() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.mixedTrustWindows), requested: v1
+        )
+        let claude = try XCTUnwrap(snapshot.provider(.claude))
+
+        XCTAssertEqual(claude.windows.count, 3, "the unreadable one is not rendered")
+        XCTAssertEqual(claude.unreadableWindowCount, 1, "but it is not silently forgotten either")
+    }
+
+    /// Saying nothing is not the same as saying something unfamiliar. With figures present,
+    /// "could not be read" denies a reading that plainly happened.
+    func testAProviderThatSentFiguresButNoStatusIsUnattestedRatherThanFailed() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.windowsWithoutState), requested: v1
+        )
+        let claude = try XCTUnwrap(snapshot.provider(.claude))
+
+        XCTAssertEqual(claude.status, .unattested)
+        XCTAssertEqual(claude.windows.first?.percentRemaining, 87, "the figures are kept")
+        XCTAssertNil(claude.status == .fresh ? claude : nil, "and are never called fresh")
+    }
+
+    /// The same silence with nothing behind it really is a failure: nothing was read.
+    func testAProviderThatSentNeitherStatusNorFiguresIsAFailure() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.nothingWithoutState), requested: v1
+        )
+        XCTAssertEqual(try XCTUnwrap(snapshot.provider(.claude)).status, .failed)
+    }
+
+    /// An unrecognised status is the tool saying something we do not understand, which is
+    /// different from it saying nothing, and keeps its existing failure presentation.
+    func testAnUnrecognisedStatusIsStillAFailure() {
+        XCTAssertEqual(QuotaProviderStatus(toolValue: "something_new", stale: false), .failed)
+    }
+
+    /// Absence is not zero. Rendering a withheld balance as "0 credits" tells the reader
+    /// they are out when the tool never said so.
+    func testCreditsWithNoBalanceAreAbsentRatherThanZero() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.creditsWithoutBalance), requested: v1
+        )
+        XCTAssertNil(try XCTUnwrap(snapshot.provider(.codex)).credits)
+    }
+
+    /// An unlimited balance is a real statement and needs no figure to be worth showing.
+    func testUnlimitedCreditsSurviveWithoutABalance() throws {
+        let payload = """
+            {"schemaVersion":3,"providers":[{"provider":"codex","label":"Codex","windows":[],
+            "credits":{"unlimited":true,"unit":"credits"},
+            "state":{"status":"fresh","stale":false}}]}
+            """
+        let snapshot = try parser.parse(Data(payload.utf8), requested: v1)
+        let credits = try XCTUnwrap(try XCTUnwrap(snapshot.provider(.codex)).credits)
+        XCTAssertTrue(credits.isUnlimited)
+    }
+
+    /// A withheld Keychain grant and a missing credential arrive with the same status, so
+    /// the reason is the only thing that tells them apart. Dropping it is what put "sign in
+    /// with the Claude CLI" in front of a reader who was already signed in.
+    func testWithheldKeychainAccessIsCarriedAsARemedyRatherThanLostToTheStatus() throws {
+        let snapshot = try parser.parse(
+            QuotaFixtures.data(QuotaFixtures.keychainAccessRequired), requested: v1
+        )
+        let claude = try XCTUnwrap(snapshot.provider(.claude))
+
+        XCTAssertEqual(claude.status, .authRequired, "the tool's own status is unchanged")
+        XCTAssertEqual(
+            claude.remedy, .keychainAccessRequired(command: "quota-axi --allow-keychain-prompt")
+        )
+    }
+
+    /// The remedy set is closed. A reason this build has not designed a sentence for must
+    /// not reach the window, and a reason with no command is not something to act on.
+    func testAnUnrecognisedOrUncommandedReasonEarnsNoRemedy() {
+        XCTAssertNil(QuotaRemedy(reason: "some_future_reason", command: "do-something"))
+        XCTAssertNil(QuotaRemedy(reason: "keychain_access_required", command: nil))
+        XCTAssertNil(QuotaRemedy(reason: "keychain_access_required", command: ""))
+        XCTAssertNil(QuotaRemedy(reason: nil, command: "quota-axi --allow-keychain-prompt"))
+    }
+
+    /// Being genuinely signed out carries no remedy, so the card keeps the sign-in wording.
+    func testASignedOutProviderCarriesNoRemedy() throws {
+        let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.signedOut), requested: v1)
+        XCTAssertNil(try XCTUnwrap(snapshot.provider(.claude)).remedy)
+    }
+
     func testRateLimitedProviderKeepsItsCachedWindow() throws {
         let snapshot = try parser.parse(QuotaFixtures.data(QuotaFixtures.rateLimited), requested: v1)
         let claude = try XCTUnwrap(snapshot.provider(.claude))
@@ -141,10 +283,10 @@ final class QuotaParserTests: XCTestCase {
 
     func testUnsupportedSchemaIsNamedRatherThanGuessedAt() {
         do {
-            _ = try parser.parse(QuotaFixtures.data(QuotaFixtures.futureSchema), requested: v1)
-            XCTFail("a schema version this build does not understand must not parse")
+            _ = try parser.parse(QuotaFixtures.data(QuotaFixtures.olderSchema), requested: v1)
+            XCTFail("a schema version this build cannot decode must not parse")
         } catch let error as QuotaParseError {
-            XCTAssertEqual(error, .unsupportedSchema(observed: 4))
+            XCTAssertEqual(error, .unsupportedSchema(observed: 1))
         } catch {
             XCTFail("unexpected error: \(error)")
         }

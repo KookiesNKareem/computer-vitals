@@ -26,7 +26,7 @@ final class ProviderStatusNoteTests: XCTestCase {
     }
 
     func testEveryNonFreshStatusIsNamedRatherThanRenderedSilently() throws {
-        for status: QuotaProviderStatus in [.stale, .rateLimited, .authRequired, .failed] {
+        for status: QuotaProviderStatus in [.stale, .rateLimited, .authRequired, .failed, .unattested] {
             let resolved = try XCTUnwrap(note(status), "\(status) must not render without a word")
             XCTAssertFalse(resolved.text.isEmpty)
             XCTAssertFalse(resolved.spoken.isEmpty, "\(status): the status must be spoken too")
@@ -47,6 +47,65 @@ final class ProviderStatusNoteTests: XCTestCase {
         )
     }
 
+    /// A newer tool is read rather than refused, so the figures are on screen - but the app
+    /// cannot claim it understood everything the newer version said, and the line says so
+    /// without implying the numbers shown are wrong.
+    func testANewerSchemaIsNamedBesideTheFiguresRatherThanBlankingThem() throws {
+        let snapshot = QuotaSnapshot(providers: [], schemaVersion: 4, generatedAt: nil)
+        let state = QuotaColumnState.resolve(
+            module: Module(value: snapshot, sampledAt: Date(), status: .fresh),
+            providers: [
+                ProviderQuota(
+                    provider: .claude,
+                    label: "Claude",
+                    source: nil,
+                    plan: nil,
+                    windows: [],
+                    credits: nil,
+                    status: .fresh,
+                    refreshedAt: nil,
+                    message: nil
+                )
+            ],
+            hasEnabledProviders: true
+        )
+        guard case let .cards(note) = state, let note else {
+            return XCTFail("expected cards carrying the newer-schema line, got \(state)")
+        }
+        XCTAssertTrue(note.contains("version 4"), note)
+        XCTAssertFalse(
+            note.contains("could not be read"),
+            "the reading succeeded; only its completeness is uncertain: \(note)"
+        )
+    }
+
+    /// The distinction the whole sign-in path turns on. A credential that is present but
+    /// unreadable is not a signed-out credential, and the two need opposite actions: one
+    /// needs a Keychain grant, the other needs a sign-in. Told to sign in, a reader whose
+    /// grant is missing goes and fixes something that was never broken.
+    func testAWithheldKeychainGrantNamesTheGrantRatherThanSendingTheReaderToSignInAgain() throws {
+        let resolved = try XCTUnwrap(
+            ProviderStatusNote.resolve(
+                status: .authRequired,
+                label: "Claude",
+                hasReading: false,
+                remedy: .keychainAccessRequired(command: "quota-axi --allow-keychain-prompt")
+            )
+        )
+
+        XCTAssertTrue(resolved.text.contains("quota-axi --allow-keychain-prompt"), resolved.text)
+        XCTAssertTrue(resolved.text.contains("Keychain"), resolved.text)
+        XCTAssertTrue(
+            resolved.text.contains("signed in"),
+            "the reader has to be told they are already signed in: \(resolved.text)"
+        )
+        XCTAssertFalse(
+            resolved.text.contains("Sign in with"),
+            "sending them to sign in again is the defect this fixes: \(resolved.text)"
+        )
+        XCTAssertEqual(resolved.severity, .notable, "a missing grant is a state, not a fault")
+    }
+
     func testASignedOutProviderNamesWhereToSignInAndIsNotAFault() throws {
         let resolved = try XCTUnwrap(note(.authRequired, hasReading: false))
         XCTAssertTrue(resolved.text.contains("Claude CLI"), resolved.text)
@@ -60,6 +119,58 @@ final class ProviderStatusNoteTests: XCTestCase {
 
         XCTAssertEqual(moduleStyle.symbol, providerNote.symbol)
         XCTAssertEqual(moduleStyle.severity, .notable)
+    }
+
+    /// The module-level state, end to end. A tool that cannot authenticate returns no cards
+    /// at all, so this line is the only thing in the panel and it has to carry the route out.
+    func testASignedOutModuleWithNoCardsNamesTheRouteOut() {
+        let state = QuotaColumnState.resolve(
+            module: Module<QuotaSnapshot>(status: .signedOut),
+            providers: [],
+            hasEnabledProviders: true
+        )
+        guard case let .noReadingYet(note) = state else {
+            return XCTFail("expected the signed-out line, got \(state)")
+        }
+        XCTAssertTrue(note.contains("signed in"), note)
+        XCTAssertTrue(note.contains("CLI"), note)
+        XCTAssertFalse(
+            note.contains("previous reading"),
+            "there is no previous reading to show: \(note)"
+        )
+        XCTAssertFalse(
+            note.contains("did not complete"),
+            "signing in is the route out, not a fault to report: \(note)"
+        )
+    }
+
+    /// Signing out of a tool that has already answered once leaves the previous figures on
+    /// screen, so the line has to say they are the previous ones - the same rule every other
+    /// retained state follows.
+    func testASignedOutModuleHoldingAReadingSaysWhatIsBehindTheLine() {
+        let snapshot = QuotaSnapshot(providers: [], schemaVersion: 2, generatedAt: nil)
+        let state = QuotaColumnState.resolve(
+            module: Module(value: snapshot, sampledAt: Date(), status: .signedOut),
+            providers: [
+                ProviderQuota(
+                    provider: .claude,
+                    label: "Claude",
+                    source: nil,
+                    plan: nil,
+                    windows: [],
+                    credits: nil,
+                    status: .fresh,
+                    refreshedAt: nil,
+                    message: nil
+                )
+            ],
+            hasEnabledProviders: true
+        )
+        guard case let .cards(note) = state, let note else {
+            return XCTFail("expected cards carrying the signed-out line, got \(state)")
+        }
+        XCTAssertTrue(note.contains("signed in"), note)
+        XCTAssertTrue(note.contains("Showing the previous reading."), note)
     }
 
     /// A stale or rate-limited provider is amber, because a reading presented as live when
@@ -100,7 +211,7 @@ final class ProviderStatusNoteTests: XCTestCase {
     /// The other half: a provider that did report windows shows them, whatever its status,
     /// because a retained reading marked as retained beats no reading at all.
     func testAReportedReadingIsShownForEveryOtherStatus() {
-        for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .failed] {
+        for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .failed, .unattested] {
             XCTAssertTrue(display(status).showsReading, "\(status)")
             XCTAssertFalse(display(status, hasReading: false).showsReading, "\(status)")
         }
@@ -122,7 +233,7 @@ final class ProviderStatusNoteTests: XCTestCase {
     /// signed in." is a perfectly current sentence: marking it inside a stale module would
     /// put a "not current" badge on a reading that is not there.
     func testACardWithNoFigureIsNeverMarkedNotCurrent() {
-        for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .authRequired, .failed] {
+        for status: QuotaProviderStatus in [.fresh, .stale, .rateLimited, .authRequired, .failed, .unattested] {
             XCTAssertFalse(
                 display(status, hasReading: false, moduleIsStale: true).marksReadingNotCurrent,
                 "\(status): there is no reading on the card to mark"

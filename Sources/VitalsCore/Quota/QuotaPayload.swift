@@ -5,10 +5,14 @@ import Foundation
 /// Everything optional is optional here too. The tool's window list is treated as
 /// an open list: unknown ids and kinds decode successfully and render using the
 /// tool's own label, so a new window type needs no code change and cannot blank the
-/// column. Schema v3 adds `pace` on windows, `quotaSemantics` and `attempts` on
-/// providers, and `reason`/`remedyCommand`/`untrustedWindowIds` on state; all are
-/// additive and safely ignored by the existing Decodable structs below, as is its
-/// top-level `help` field.
+/// column.
+///
+/// Schema v3's `reason` and `remedyCommand` are decoded rather than ignored. They are
+/// the only place the tool says what would actually fix a provider it could not read,
+/// and discarding them is what left a signed-in user being told to sign in again: a
+/// withheld Keychain grant arrives as `status: auth_required`, which is
+/// indistinguishable from a missing credential without the reason beside it.
+/// Its `pace`, `quotaSemantics`, `attempts`, and top-level `help` remain ignored.
 struct QuotaPayload: Decodable {
     let schemaVersion: Int
     let generatedAt: String?
@@ -49,5 +53,15 @@ struct QuotaPayload: Decodable {
         let refreshedAt: String?
         let message: String?
         let sourcesTried: [String]?
+        /// Why the provider could not be read, as a stable token rather than prose.
+        let reason: String?
+        /// The command that resolves `reason`. Shown only for reasons this build
+        /// recognises - see `QuotaRemedy`.
+        let remedyCommand: String?
+        /// Windows the tool reported but does not stand behind. Decoded rather than
+        /// ignored: it is the tool volunteering that a specific figure is unreliable, and
+        /// drawing it identically to a good one is exactly the misrepresentation the
+        /// not-current marking exists to prevent.
+        let untrustedWindowIds: [String]?
     }
 }
